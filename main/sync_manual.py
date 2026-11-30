@@ -189,6 +189,21 @@ def shift_subtitle(
         return ms_to_time(shifted_ms, fmt, original)
 
     # Format-specific shifting functions
+    # MicroDVD .sub lines are "{start}{end}text" in frames. A "{1}{1}25.000" line
+    # gives the frame rate (23.976 without one, as subtitle_converter assumes).
+    microdvd_header = re.compile(r"^\ufeff?\{[01]\}\{[01]\}(\d+(?:\.\d+)?)\s*$")
+    header = next((m for m in map(microdvd_header.match, lines) if m), None)
+    frames = round(milliseconds * (float(header.group(1)) if header else 23.976) / 1000)
+
+    def shift_microdvd(line: str) -> str:
+        if microdvd_header.match(line):
+            return line
+        return re.sub(
+            r"^\{(\d+)\}\{(\d+)\}",
+            lambda m: f"{{{max(0, int(m.group(1)) + frames)}}}{{{max(0, int(m.group(2)) + frames)}}}",
+            line,
+        )
+
     shift_functions = {
         ".srt": lambda line: (
             re.sub(
@@ -218,7 +233,9 @@ def shift_subtitle(
             else line
         ),
         ".sub": lambda line: (
-            re.sub(
+            shift_microdvd(line)
+            if line.startswith("{")
+            else re.sub(
                 r"(\d{2}:\d{2}:\d{2}\.\d{2})\s*,\s*(\d{2}:\d{2}:\d{2}\.\d{2})",
                 lambda m: f"{shift_timestamp(m.group(1), 'sub')},{shift_timestamp(m.group(2), 'sub')}",
                 line,

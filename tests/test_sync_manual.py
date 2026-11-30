@@ -45,6 +45,17 @@ class TestShiftSubtitle(unittest.TestCase):
         self.assertIn('begin="00:00:05.000"', content)
         self.assertIn('end="00:00:06.500"', content)
 
+    def test_shift_microdvd_sub_frames(self):
+        sub_file = os.path.join(self.temp_dir, "movie.sub")
+        with open(sub_file, "w", encoding="utf-8") as f:
+            f.write("{1}{1}25.000\n{25}{75}Hello there\n")
+        out_file = os.path.join(self.temp_dir, "shifted.sub")
+
+        shift_subtitle(sub_file, 2000, out_file)
+
+        with open(out_file, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read().splitlines(), ["{1}{1}25.000", "{75}{125}Hello there"])
+
 
 if __name__ == "__main__":
     unittest.main()
