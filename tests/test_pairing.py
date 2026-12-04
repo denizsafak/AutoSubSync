@@ -27,5 +27,23 @@ class TestPairPaths(unittest.TestCase):
         self.assertEqual(pairs, [("Show.S01E02.mkv", "Show.S01E02.en.srt")])
 
 
+    def test_missing_subtitle_does_not_shift_the_next_one(self):
+        pairs, refs, _ = pair_paths(
+            [
+                "Show.S01E01.1080p.WEB.mkv",
+                "Show.S01E02.1080p.WEB.mkv",
+                "Show.S01E03.1080p.WEB.mkv",
+            ],
+            ["Show.S01E01.en.srt", "Show.S01E03.en.srt"],
+        )
+        self.assertEqual(
+            sorted(pairs),
+            [
+                ("Show.S01E01.1080p.WEB.mkv", "Show.S01E01.en.srt"),
+                ("Show.S01E03.1080p.WEB.mkv", "Show.S01E03.en.srt"),
+            ],
+        )
+        self.assertNotIn("Show.S01E02.1080p.WEB.mkv", refs)
+
 if __name__ == "__main__":
     unittest.main()
