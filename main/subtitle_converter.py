@@ -5,6 +5,7 @@ This module provides functionality to convert various subtitle formats to SRT fo
 Supported formats include: SUB, ASS/SSA, TTML/DFXP/ITT, VTT, SBV, STL, and SMI.
 """
 
+import html
 import os
 import re
 import texts
@@ -545,25 +546,8 @@ def convert_smi_to_srt(input_file: str, output_file: str) -> None:
                     # Remove other HTML tags but preserve their content
                     p_content = re.sub(r"<[^>]*>", "", p_content)
 
-                    # Decode HTML entities
-                    html_entities = {
-                        "&nbsp;": " ",
-                        "&lt;": "<",
-                        "&gt;": ">",
-                        "&amp;": "&",
-                        "&quot;": '"',
-                        "&#39;": "'",
-                        "&hellip;": "...",
-                        "&mdash;": "—",
-                        "&ndash;": "–",
-                        "&lsquo;": """,
-                        '&rsquo;': """,
-                        "&ldquo;": '"',
-                        "&rdquo;": '"',
-                    }
-
-                    for entity, replacement in html_entities.items():
-                        p_content = p_content.replace(entity, replacement)
+                    # Decode once, after tag removal, so escaped markup stays visible.
+                    p_content = html.unescape(p_content)
 
                     # Clean up whitespace while preserving newlines
                     lines = p_content.split("\n")
