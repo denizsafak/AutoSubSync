@@ -128,6 +128,24 @@ Second VTT line
         self.assertIn("00:00:01,000 --> 00:00:04,000\nHello", srt_content)
         self.assertIn("01:02:03,000 --> 01:02:05,000\nLate", srt_content)
 
+    def test_convert_smi_decodes_entities_once_after_removing_tags(self):
+        smi_file = os.path.join(self.temp_dir, "entities.smi")
+        with open(smi_file, "w", encoding="utf-8") as f:
+            f.write("""<SAMI><BODY>
+<SYNC Start=500><P>&lsquo;Hello&rsquo;<br><b>&#x4E16;&#30028;</b></P>
+<SYNC Start=2000><P>&nbsp;</P>
+<SYNC Start=3500><P>&lt;test&gt; &amp;quot; &amp; more</P>
+</BODY></SAMI>""")
+
+        converted, messages = convert_to_srt(smi_file, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            self.assertEqual(
+                f.read(),
+                "1\n00:00:00,500 --> 00:00:02,000\n‘Hello’\n世界\n\n"
+                "2\n00:00:03,500 --> 00:00:08,500\n<test> &quot; & more\n\n",
+            )
+
     def test_convert_sbv_to_srt(self):
         sbv_content = """0:00:01.000,0:00:04.000
 Hello SBV world
