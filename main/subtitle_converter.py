@@ -240,7 +240,12 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
     with open(output_file, "w", encoding="utf-8", errors="replace") as srt:
         for idx, caption in enumerate(captions, 1):
             begin = format_ttml_time(caption.attrib.get("begin"), tick_rate)
-            end = format_ttml_time(caption.attrib.get("end"), tick_rate)
+            if "end" not in caption.attrib and "dur" in caption.attrib:
+                start = _ttml_seconds(caption.attrib["begin"], tick_rate)
+                duration = _ttml_seconds(caption.attrib["dur"], tick_rate)
+                end = format_ms_to_srt_time(round((start + duration) * 1000))
+            else:
+                end = format_ttml_time(caption.attrib.get("end"), tick_rate)
 
             def process_element(elem):
                 text = ""
@@ -290,6 +295,25 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
             srt.write(f"{text.strip()}\n\n")
 
 
+def _ttml_offset(timestamp: str, tick_rate: float) -> str:
+    """Convert offsets to seconds and leave clock times unchanged."""
+    # Offset times: "1.5s", "1500ms", "2m", "1h", "10010000t"
+    offset = re.fullmatch(r"(\d+(?:\.\d+)?)(h|ms|m|s|t)", timestamp.strip())
+    if offset:
+        scale = {"h": 3600, "m": 60, "s": 1, "ms": 0.001, "t": 1 / tick_rate}[offset[2]]
+        return str(float(offset[1]) * scale)
+    return timestamp
+
+
+def _ttml_seconds(timestamp: str, tick_rate: float) -> float:
+    """Keep fractional seconds until the start and duration have been added."""
+    if ":" not in timestamp:
+        return float(_ttml_offset(timestamp, tick_rate))
+    clock = format_ttml_time(timestamp, tick_rate)
+    hours, minutes, seconds = clock.replace(",", ".").split(":")
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
 def format_ttml_time(timestamp: str, tick_rate: float = 1) -> str:
     """Format TTML timestamp to SRT time format.
 
@@ -300,11 +324,7 @@ def format_ttml_time(timestamp: str, tick_rate: float = 1) -> str:
     Returns:
         Formatted time string in SRT format
     """
-    # Offset times: "1.5s", "1500ms", "2m", "1h", "10010000t"
-    offset = re.fullmatch(r"(\d+(?:\.\d+)?)(h|ms|m|s|t)", timestamp.strip())
-    if offset:
-        scale = {"h": 3600, "m": 60, "s": 1, "ms": 0.001, "t": 1 / tick_rate}[offset[2]]
-        timestamp = str(float(offset[1]) * scale)
+    timestamp = _ttml_offset(timestamp, tick_rate)
     # Check for SMPTE format HH:MM:SS:FF
     if timestamp.count(":") == 3:
         try:

@@ -162,6 +162,26 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Wrapper test
         self.assertTrue(os.path.exists(converted))
         self.assertTrue(converted.endswith(".srt"))
 
+    def test_convert_ttml_duration_without_end(self):
+        source = os.path.join(self.temp_dir, "duration.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write("""<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="1000"><body><div>
+<p begin="00:00:59.750" dur="500ms">Next minute</p>
+<p begin="3599.9s" dur="250t">Next hour</p>
+<p begin="1h" dur="00:00:02.5">Clock duration</p>
+<p begin="3900s" end="3901s">Explicit end</p>
+<p begin="01:05:02.4" end="01:05:04.25">Keep clock precision</p>
+</div></body></tt>""")
+        converted, messages = convert_to_srt(source, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("00:00:59,750 --> 00:01:00,250", content)
+        self.assertIn("00:59:59,900 --> 01:00:00,150", content)
+        self.assertIn("01:00:00,000 --> 01:00:02,500", content)
+        self.assertIn("01:05:00,000 --> 01:05:01,000", content)
+        self.assertIn("01:05:02,4 --> 01:05:04,25", content)
+
     def test_convert_dfxp_offset_times(self):
         dfxp_file = os.path.join(self.temp_dir, "ticks.dfxp")
         with open(dfxp_file, "w", encoding="utf-8") as f:
