@@ -216,8 +216,11 @@ def shift_subtitle(
         ),
         ".vtt": lambda line: (
             re.sub(
-                r"((?:\d{2,}:)?\d{2}:\d{2}[,\.]\d{3}) --> ((?:\d{2,}:)?\d{2}:\d{2}[,\.]\d{3})",
-                lambda m: f"{shift_timestamp(m.group(1), 'vtt')} --> {shift_timestamp(m.group(2), 'vtt')}",
+                r"^([ \t]*)((?:\d{2,}:)?\d{2}:\d{2}[,\.]\d{3})([ \t]+-->[ \t]+)((?:\d{2,}:)?\d{2}:\d{2}[,\.]\d{3})(?=[ \t]|$)",
+                lambda m: (
+                    f"{m.group(1)}{shift_timestamp(m.group(2), 'vtt')}"
+                    f"{m.group(3)}{shift_timestamp(m.group(4), 'vtt')}"
+                ),
                 line,
             )
             if "-->" in line

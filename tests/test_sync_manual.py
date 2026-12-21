@@ -31,6 +31,20 @@ class TestShiftSubtitle(unittest.TestCase):
         with open(out_file, "r", encoding="utf-8") as f:
             self.assertIn("00:00:03.000 --> 00:00:06.000", f.read())
 
+    def test_shift_vtt_with_tabs_and_spaces(self):
+        source = os.path.join(self.temp_dir, "mixed.vtt")
+        output = os.path.join(self.temp_dir, "shifted.vtt")
+        header = "WEBVTT sample 00:01.000\t-->  00:02.000"
+        with open(source, "w", encoding="utf-8") as f:
+            f.write(header + "\n\n00:03.000\t-->  00:04.000 align:start\nHello\n")
+
+        shift_subtitle(source, 1000, output)
+
+        with open(output, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+            self.assertEqual(lines[0], header)
+            self.assertEqual(lines[2], "00:00:04.000\t-->  00:00:05.000 align:start")
+
     def test_shift_dfxp_keeps_ttml_clock_times(self):
         dfxp_file = os.path.join(self.temp_dir, "clock.dfxp")
         with open(dfxp_file, "w", encoding="utf-8") as f:
