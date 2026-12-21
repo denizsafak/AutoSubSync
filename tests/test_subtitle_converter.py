@@ -128,6 +128,18 @@ Second VTT line
         self.assertIn("00:00:01,000 --> 00:00:04,000\nHello", srt_content)
         self.assertIn("01:02:03,000 --> 01:02:05,000\nLate", srt_content)
 
+    def test_convert_vtt_with_tabs_and_spaces(self):
+        source = os.path.join(self.temp_dir, "mixed.vtt")
+        output = os.path.join(self.temp_dir, "mixed.srt")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write("WEBVTT\n\n00:01.000 --> 00:02.000\nFirst\n\n"
+                    "00:00:03.000  -->\t00:00:04.000 align:start\nSecond\n")
+
+        convert_vtt_to_srt(source, output)
+
+        with open(output, encoding="utf-8") as f:
+            self.assertIn("2\n00:00:03,000 --> 00:00:04,000\nSecond", f.read())
+
     def test_convert_sbv_to_srt(self):
         sbv_content = """0:00:01.000,0:00:04.000
 Hello SBV world

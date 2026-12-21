@@ -349,7 +349,7 @@ def convert_vtt_to_srt(input_file: str, output_file: str) -> None:
             tag_pattern = re.compile(r"</?(?!" + "|".join(allowed_tags) + r")\w+[^>]*>")
             for line in vtt:
                 match = re.match(
-                    r"((?:\d{2,}:)?\d{2}:\d{2}\.\d{3}) --> ((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})",
+                    r"((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})[ \t]+-->[ \t]+((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})(?=[ \t]|$)",
                     line,
                 )
                 if match:
