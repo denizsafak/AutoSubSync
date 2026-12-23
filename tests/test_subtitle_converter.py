@@ -93,6 +93,32 @@ Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Next line
         self.assertTrue(srt_content.startswith("1\n00:00:10,000 --> 00:00:20,000\nHello\nworld\n\n"))
         self.assertIn("2\n00:00:40,000 --> 00:00:44,000\nSecond", srt_content)
 
+    def test_convert_sub_keeps_every_subtitle(self):
+        subviewer = "00:00:01.00,00:00:02.00\nFirst\n\n{}00:00:03.00,00:00:04.00\nSecond\n"
+        microdvd = "{{1}}{{1}}25.000\n{}{{25}}{{50}}First\n{}{{75}}{{100}}Second\n"
+        header = ("[INFORMATION]\n[TITLE]Movie\n[END INFORMATION]\n[SUBTITLE]\n"
+                  "[COLF]&HFFFFFF,[STYLE]bd,[SIZE]18,[FONT]Arial\n")
+        files = {
+            "subviewer_header": header + subviewer.format(""),
+            "subviewer_empty_line": subviewer.format("\n"),
+            "microdvd_empty_line": microdvd.format("", "\n"),
+            "microdvd_default_style": microdvd.format("{DEFAULT}{}{c:$ffffff}\n", ""),
+        }
+        for name, content in files.items():
+            with self.subTest(name):
+                sub_file = os.path.join(self.temp_dir, f"{name}.sub")
+                with open(sub_file, "w", encoding="utf-8") as f:
+                    f.write(content)
+
+                out_srt = os.path.join(self.temp_dir, f"{name}.srt")
+                convert_sub_to_srt(sub_file, out_srt)
+                with open(out_srt, "r", encoding="utf-8") as f:
+                    self.assertEqual(
+                        f.read(),
+                        "1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n"
+                        "2\n00:00:03,000 --> 00:00:04,000\nSecond\n\n",
+                    )
+
     def test_convert_vtt_to_srt(self):
         vtt_content = """WEBVTT
 
