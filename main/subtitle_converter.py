@@ -237,15 +237,18 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
         raise IOError(texts.ERROR_READING_FILE.format(error=str(e)))
     captions = [elem for elem in root.iter() if strip_namespace(elem.tag) == "p"]
     tick_rate = float(root.attrib.get("{http://www.w3.org/ns/ttml#parameter}tickRate", 1))
+    frame_rate = int(root.attrib.get("{http://www.w3.org/ns/ttml#parameter}frameRate", 25))
+    if frame_rate <= 0:
+        raise ValueError("TTML frameRate must be positive")
     with open(output_file, "w", encoding="utf-8", errors="replace") as srt:
         for idx, caption in enumerate(captions, 1):
-            begin = format_ttml_time(caption.attrib.get("begin"), tick_rate)
+            begin = format_ttml_time(caption.attrib.get("begin"), tick_rate, frame_rate)
             if "end" not in caption.attrib and "dur" in caption.attrib:
-                start = _ttml_seconds(caption.attrib["begin"], tick_rate)
-                duration = _ttml_seconds(caption.attrib["dur"], tick_rate)
+                start = _ttml_seconds(caption.attrib["begin"], tick_rate, frame_rate)
+                duration = _ttml_seconds(caption.attrib["dur"], tick_rate, frame_rate)
                 end = format_ms_to_srt_time(round((start + duration) * 1000))
             else:
-                end = format_ttml_time(caption.attrib.get("end"), tick_rate)
+                end = format_ttml_time(caption.attrib.get("end"), tick_rate, frame_rate)
 
             def process_element(elem):
                 text = ""
@@ -305,21 +308,22 @@ def _ttml_offset(timestamp: str, tick_rate: float) -> str:
     return timestamp
 
 
-def _ttml_seconds(timestamp: str, tick_rate: float) -> float:
+def _ttml_seconds(timestamp: str, tick_rate: float, frame_rate: int = 25) -> float:
     """Keep fractional seconds until the start and duration have been added."""
     if ":" not in timestamp:
         return float(_ttml_offset(timestamp, tick_rate))
-    clock = format_ttml_time(timestamp, tick_rate)
+    clock = format_ttml_time(timestamp, tick_rate, frame_rate)
     hours, minutes, seconds = clock.replace(",", ".").split(":")
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
-def format_ttml_time(timestamp: str, tick_rate: float = 1) -> str:
+def format_ttml_time(timestamp: str, tick_rate: float = 1, frame_rate: int = 25) -> str:
     """Format TTML timestamp to SRT time format.
 
     Args:
         timestamp: TTML timestamp string
         tick_rate: ttp:tickRate of the document, for times in ticks ("10010000t")
+        frame_rate: ttp:frameRate for HH:MM:SS:FF timestamps
 
     Returns:
         Formatted time string in SRT format
@@ -329,7 +333,6 @@ def format_ttml_time(timestamp: str, tick_rate: float = 1) -> str:
     if timestamp.count(":") == 3:
         try:
             hours, minutes, seconds, frames = map(int, timestamp.split(":"))
-            frame_rate = 25  # Adjust frame rate as needed
             milliseconds = int((frames / frame_rate) * 1000)
             return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milliseconds:03d}"
         except ValueError:

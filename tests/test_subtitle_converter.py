@@ -174,6 +174,36 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Wrapper test
         self.assertTrue(os.path.exists(converted))
         self.assertTrue(converted.endswith(".srt"))
 
+    def test_convert_ttml_frame_clock(self):
+        for attr, fraction in [
+            ('ttp:frameRate="30"', "500"),
+            ('ttp:frameRate="25"', "600"),
+            ("", "600"),
+        ]:
+            with self.subTest(frame_rate=attr):
+                source = os.path.join(self.temp_dir, "frames.ttml")
+                with open(source, "w", encoding="utf-8") as f:
+                    f.write(f"""<tt xmlns="http://www.w3.org/ns/ttml"
+                        xmlns:ttp="http://www.w3.org/ns/ttml#parameter"
+                        ttp:timeBase="smpte" {attr}><body><div>
+<p begin="00:00:01:15" end="00:00:02:15">End</p>
+<p begin="00:00:03:00" dur="00:00:00:15">Duration</p>
+</div></body></tt>""")
+                converted, messages = convert_to_srt(source, self.temp_dir)
+                self.assertIsNotNone(converted, messages)
+                with open(converted, encoding="utf-8") as f:
+                    content = f.read()
+                self.assertIn(f"00:00:01,{fraction} --> 00:00:02,{fraction}", content)
+                self.assertIn(f"00:00:03,000 --> 00:00:03,{fraction}", content)
+
+    def test_invalid_ttml_frame_rate_does_not_create_output(self):
+        source = os.path.join(self.temp_dir, "invalid.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write('<tt xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="0"/>')
+        converted, _ = convert_to_srt(source, self.temp_dir)
+        self.assertIsNone(converted)
+        self.assertFalse(os.path.exists(os.path.join(self.temp_dir, "converted_invalid.srt")))
+
     def test_convert_ttml_duration_without_end(self):
         source = os.path.join(self.temp_dir, "duration.ttml")
         with open(source, "w", encoding="utf-8") as f:
