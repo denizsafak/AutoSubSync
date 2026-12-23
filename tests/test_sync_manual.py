@@ -70,6 +70,23 @@ class TestShiftSubtitle(unittest.TestCase):
         with open(out_file, "r", encoding="utf-8") as f:
             self.assertEqual(f.read().splitlines(), ["{1}{1}25.000", "{75}{125}Hello there"])
 
+    def test_shift_smi_sync_tag_in_any_case(self):
+        smi_file = os.path.join(self.temp_dir, "movie.smi")
+        with open(smi_file, "w", encoding="utf-8") as f:
+            f.write("<SYNC Start=1000><P Class=KRCC>One\n"
+                    "<Sync Start=2000><P Class=KRCC>Two\n"
+                    "<SYNC  START=3000><P Class=KRCC>Three\n")
+        out_file = os.path.join(self.temp_dir, "shifted.smi")
+
+        shift_subtitle(smi_file, 500, out_file)
+
+        with open(out_file, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read().splitlines(), [
+                "<SYNC Start=1500><P Class=KRCC>One",
+                "<Sync Start=2500><P Class=KRCC>Two",
+                "<SYNC  START=3500><P Class=KRCC>Three",
+            ])
+
 
 if __name__ == "__main__":
     unittest.main()
