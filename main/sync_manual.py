@@ -257,9 +257,10 @@ def shift_subtitle(
             line,
         ),
         ".smi": lambda line: re.sub(
-            r"<SYNC Start=(\d+)",
-            lambda m: f"<SYNC Start={max(0, int(m.group(1)) + milliseconds)}",
+            r"(<SYNC\s+Start=)(\d+)",
+            lambda m: f"{m.group(1)}{max(0, int(m.group(2)) + milliseconds)}",
             line,
+            flags=re.IGNORECASE,
         ),
     }
 
