@@ -59,6 +59,30 @@ class TestShiftSubtitle(unittest.TestCase):
         self.assertIn('begin="00:00:05.000"', content)
         self.assertIn('end="00:00:06.500"', content)
 
+    def test_shift_ttml_time_formats(self):
+        shifted = {
+            'begin="10010000t" end="30030000t"': 'begin="3.001s" end="5.003s"',
+            'begin="1500ms" end="1.5m"': 'begin="3.5s" end="92s"',
+            'begin="4.5s" region="top" end="5.25s"': 'begin="6.5s" region="top" end="7.25s"',
+            'begin="00:00:59" dur="500ms"': 'begin="00:01:01.000" dur="500ms"',
+            'begin="00:00:01:12" end="00:00:02:00"': 'begin="00:00:03:12" end="00:00:04:00"',
+        }
+        for extension in (".ttml", ".dfxp", ".itt"):
+            with self.subTest(extension):
+                source = os.path.join(self.temp_dir, f"times{extension}")
+                output = os.path.join(self.temp_dir, f"shifted{extension}")
+                with open(source, "w", encoding="utf-8") as f:
+                    f.write('<tt xmlns="http://www.w3.org/ns/ttml" '
+                            'xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="10000000"><body><div>\n')
+                    f.writelines(f"<p {times}>Line</p>\n" for times in shifted)
+                    f.write("</div></body></tt>\n")
+
+                shift_subtitle(source, 2000, output)
+
+                with open(output, encoding="utf-8") as f:
+                    lines = f.read().splitlines()
+                self.assertEqual(lines[1:-1], [f"<p {times}>Line</p>" for times in shifted.values()])
+
     def test_shift_microdvd_sub_frames(self):
         sub_file = os.path.join(self.temp_dir, "movie.sub")
         with open(sub_file, "w", encoding="utf-8") as f:

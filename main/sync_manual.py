@@ -10,6 +10,7 @@ import re
 import logging
 import texts
 from typing import Optional, Tuple
+from subtitle_converter import _ttml_seconds
 from utils import detect_encoding
 from constants import DEFAULT_OPTIONS
 import platformdirs
@@ -116,29 +117,8 @@ def shift_subtitle(
                 parts = re.split(r"[:.]", time_str)
                 h, m, s, f = map(int, parts)
                 return (h * 3600 + m * 60 + s) * 1000 + (f * 40)  # 25 fps
-            elif fmt == "dfxp":
-                parts = re.split(r"[:.,]", time_str)
-                h, m, s = map(int, parts[:3])
-                ms_val = int(parts[3].ljust(3, "0")[:3]) if len(parts) > 3 else 0
-                return (h * 3600 + m * 60 + s) * 1000 + ms_val
-            elif fmt in ["ttml", "itt"]:
-                if ":" in time_str:
-                    # HH:MM:SS.MS or HH:MM:SS:FF format
-                    if "." in time_str:
-                        h, m, s_ms = time_str.split(":")
-                        s, ms_str = s_ms.split(".")
-                        ms_val = int(ms_str.ljust(3, "0")[:3])
-                        return (int(h) * 3600 + int(m) * 60 + int(s)) * 1000 + ms_val
-                    else:
-                        parts = time_str.split(":")
-                        if len(parts) == 4:  # SMPTE format
-                            h, m, s, frames = map(int, parts)
-                            ms_val = int(frames * (1000 / 25))  # 25 fps
-                            return (h * 3600 + m * 60 + s) * 1000 + ms_val
-                else:
-                    # Seconds format
-                    seconds = float(time_str.rstrip("s"))
-                    return int(seconds * 1000)
+            elif fmt == "ttml":
+                return round(_ttml_seconds(time_str, tick_rate) * 1000)
             return None
         except (ValueError, IndexError):
             return None
@@ -162,20 +142,17 @@ def shift_subtitle(
         elif fmt == "stl":
             f = ms_remainder // 40  # 25 fps
             return f"{h:02}:{m:02}:{s:02}:{f:02}"
-        elif fmt == "dfxp":
-            # TTML clock time: a comma (SRT style) is not valid here
-            return f"{h:02}:{m:02}:{s:02}.{ms_remainder:03}"
-        elif fmt in ["ttml", "itt"]:
+        elif fmt == "ttml":
             if original and ":" not in original:
-                # Seconds format
+                # Offset time ("1.5s", "1500ms", "10010000t"), written in seconds
                 total_seconds = ms / 1000
                 return f"{total_seconds:.3f}".rstrip("0").rstrip(".") + "s"
-            elif original and ":" in original and "." not in original:
+            elif original and original.count(":") == 3:
                 # SMPTE format
                 frames = int(round(ms_remainder / 1000 * 25))  # 25 fps
                 return f"{h:02}:{m:02}:{s:02}:{frames:02}"
             else:
-                # Default format
+                # Clock time: a comma (SRT style) is not valid here
                 return f"{h:02}:{m:02}:{s:02}.{ms_remainder:03}"
         return str(ms)
 
@@ -201,6 +178,17 @@ def shift_subtitle(
         return re.sub(
             r"^\{(\d+)\}\{(\d+)\}",
             lambda m: f"{{{max(0, int(m.group(1)) + frames)}}}{{{max(0, int(m.group(2)) + frames)}}}",
+            line,
+        )
+
+    # TTML times can be ticks ("10010000t"), ttp:tickRate of them per second
+    tick_header = next((m for m in map(re.compile(r'tickRate="(\d+)"').search, lines) if m), None)
+    tick_rate = float(tick_header.group(1)) if tick_header else 1
+
+    def shift_ttml(line: str) -> str:
+        return re.sub(
+            r'\b(begin|end)="([^"]+)"',
+            lambda m: f'{m.group(1)}="{shift_timestamp(m.group(2), "ttml", m.group(2))}"',
             line,
         )
 
@@ -255,21 +243,9 @@ def shift_subtitle(
             if "," in line
             else line
         ),
-        ".dfxp": lambda line: re.sub(
-            r'begin="([\d:,\.]+)"\s+end="([\d:,\.]+)"',
-            lambda m: f'begin="{shift_timestamp(m.group(1), "dfxp")}" end="{shift_timestamp(m.group(2), "dfxp")}"',
-            line,
-        ),
-        ".ttml": lambda line: re.sub(
-            r'\b(begin|end)="([^"]+)"',
-            lambda m: f'{m.group(1)}="{shift_timestamp(m.group(2), "ttml", m.group(2))}"',
-            line,
-        ),
-        ".itt": lambda line: re.sub(
-            r'\b(begin|end)="([^"]+)"',
-            lambda m: f'{m.group(1)}="{shift_timestamp(m.group(2), "itt", m.group(2))}"',
-            line,
-        ),
+        ".dfxp": shift_ttml,
+        ".ttml": shift_ttml,
+        ".itt": shift_ttml,
         ".ass": lambda line: re.sub(
             r"(\d{1,2}:\d{2}:\d{2}\.\d{2}),(\d{1,2}:\d{2}:\d{2}\.\d{2})",
             lambda m: f"{shift_timestamp(m.group(1), 'ass_ssa')},{shift_timestamp(m.group(2), 'ass_ssa')}",
