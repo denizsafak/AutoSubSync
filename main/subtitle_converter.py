@@ -32,10 +32,8 @@ def convert_sub_to_srt(input_file: str, output_file: str) -> None:
             # gives the frame rate (23.976 without it, as ffmpeg assumes)
             fps = 23.976
 
-            while True:
-                line = sub.readline().strip()
-                if not line:
-                    break
+            for line in sub:
+                line = line.strip()
 
                 match = re.match(r"\{(\d+)\}\{(\d+)\}(.*)", line)
                 if match:
@@ -54,25 +52,25 @@ def convert_sub_to_srt(input_file: str, output_file: str) -> None:
                     srt.write(f"{formatted_start} --> {formatted_end}\n")
                     srt.write("\n".join(text_lines) + "\n\n")
                     srt_counter += 1
-                else:
-                    timestamps = line
+                # Only a line with two times starts a SubViewer subtitle, so that
+                # the header right above the first one is not taken for it
+                elif re.fullmatch(r"[\d:.]+\s*,\s*[\d:.]+", line):
+                    start, end = line.split(",")
                     text_lines = []
 
-                    while True:
-                        next_line = sub.readline().strip()
+                    for next_line in sub:
+                        next_line = next_line.strip()
                         if not next_line:
                             break
                         text_lines.append(next_line.replace("[br]", "\n"))
 
-                    if "," in timestamps:
-                        start, end = timestamps.split(",")
-                        formatted_start = format_sub_time(start)
-                        formatted_end = format_sub_time(end)
+                    formatted_start = format_sub_time(start)
+                    formatted_end = format_sub_time(end)
 
-                        srt.write(f"{srt_counter}\n")
-                        srt.write(f"{formatted_start} --> {formatted_end}\n")
-                        srt.write("\n".join(text_lines) + "\n\n")
-                        srt_counter += 1
+                    srt.write(f"{srt_counter}\n")
+                    srt.write(f"{formatted_start} --> {formatted_end}\n")
+                    srt.write("\n".join(text_lines) + "\n\n")
+                    srt_counter += 1
     except Exception as e:
         raise IOError(texts.ERROR_CONVERTING_SUBTITLE.format(error=str(e)))
 
