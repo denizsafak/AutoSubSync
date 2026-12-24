@@ -87,22 +87,25 @@ def pair_paths(references: Iterable[str], subs: Iterable[str]):
                 paired_subs.add(sub)
                 break
 
+    # Best matches first, so a video whose own subtitle is missing can't take
+    # the next episode's subtitle before that episode is reached.
+    candidates = []
     for reference in references:
         if reference in paired_references:
             continue
-        best_match = None
-        best_score = 0
         for sub in subs:
             if sub in paired_subs:
                 continue
             similarity = calculate_file_similarity(reference, sub)
-            if similarity > best_score:
-                best_score = similarity
-                best_match = sub
-        if best_match and best_score >= 30:
-            pairs.append((reference, best_match))
-            paired_references.add(reference)
-            paired_subs.add(best_match)
+            if similarity >= 30:
+                candidates.append((similarity, reference, sub))
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    for _, reference, sub in candidates:
+        if reference in paired_references or sub in paired_subs:
+            continue
+        pairs.append((reference, sub))
+        paired_references.add(reference)
+        paired_subs.add(sub)
     return pairs, paired_references, paired_subs
 
 
