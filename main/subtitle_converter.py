@@ -233,13 +233,13 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
         raise ValueError(texts.ERROR_PARSING_XML.format(error=str(e)))
     except Exception as e:
         raise IOError(texts.ERROR_READING_FILE.format(error=str(e)))
-    captions = [elem for elem in root.iter() if strip_namespace(elem.tag) == "p"]
+    captions = list(_ttml_captions(root))
     tick_rate = float(root.attrib.get("{http://www.w3.org/ns/ttml#parameter}tickRate", 1))
     frame_rate = int(root.attrib.get("{http://www.w3.org/ns/ttml#parameter}frameRate", 25))
     if frame_rate <= 0:
         raise ValueError("TTML frameRate must be positive")
     with open(output_file, "w", encoding="utf-8", errors="replace") as srt:
-        for idx, caption in enumerate(captions, 1):
+        for idx, (caption, keep_space) in enumerate(captions, 1):
             begin = format_ttml_time(caption.attrib.get("begin"), tick_rate, frame_rate)
             if "end" not in caption.attrib and "dur" in caption.attrib:
                 start = _ttml_seconds(caption.attrib["begin"], tick_rate, frame_rate)
@@ -277,7 +277,7 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
                         end_tags.insert(0, "</font>")
                 # Add text content
                 if elem.text:
-                    text += elem.text
+                    text += _ttml_text(elem.text, keep_space)
                 # Recursively process child elements
                 for child in elem:
                     text += process_element(child)
@@ -286,14 +286,34 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
                     text += end_tag
                 # Add tail text
                 if elem.tail:
-                    text += elem.tail
+                    text += _ttml_text(elem.tail, keep_space)
                 return text
 
             # Process caption content
-            text = process_element(caption)
+            lines = process_element(caption).split("\n")
+            if not keep_space:
+                lines = [re.sub(r" {2,}", " ", line).strip() for line in lines]
+            # A blank line would end the SRT subtitle and cut off the rest
+            text = "\n".join(line for line in lines if line.strip())
             srt.write(f"{idx}\n")
             srt.write(f"{begin} --> {end}\n")
             srt.write(f"{text.strip()}\n\n")
+
+
+def _ttml_captions(elem: ET.Element, keep_space: bool = False):
+    """Yield every <p> in document order with whether xml:space="preserve" applies to it."""
+    space = elem.attrib.get("{http://www.w3.org/XML/1998/namespace}space")
+    if space is not None:
+        keep_space = space == "preserve"
+    if strip_namespace(elem.tag) == "p":
+        yield elem, keep_space
+    for child in elem:
+        yield from _ttml_captions(child, keep_space)
+
+
+def _ttml_text(text: str, keep_space: bool) -> str:
+    """Collapse line breaks and indentation of the XML source, which TTML shows as one space."""
+    return text if keep_space else re.sub(r"[ \t\r\n]+", " ", text)
 
 
 def _ttml_offset(timestamp: str, tick_rate: float) -> str:
