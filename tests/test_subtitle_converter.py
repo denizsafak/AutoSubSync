@@ -250,6 +250,55 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Wrapper test
         self.assertIn("01:05:00,000 --> 01:05:01,000", content)
         self.assertIn("01:05:02,4 --> 01:05:04,25", content)
 
+    def _convert_ttml_body(self, body, root_attrs=""):
+        source = os.path.join(self.temp_dir, "whitespace.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write(
+                f'<tt xmlns="http://www.w3.org/ns/ttml" {root_attrs}>'
+                f"<body><div>{body}</div></body></tt>"
+            )
+        converted, messages = convert_to_srt(source, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            return f.read()
+
+    def test_convert_indented_ttml_has_no_blank_lines_inside_a_subtitle(self):
+        # A blank line ends an SRT subtitle, so "Second line" was cut off
+        content = self._convert_ttml_body("""
+      <p begin="00:00:01.000" end="00:00:03.000">
+        <span>First line</span>
+        <br/>
+        <span style="italic">Second line</span>
+      </p>
+      <p begin="00:00:04.000" end="00:00:06.000">
+        One sentence that the
+        editor wrapped.
+      </p>
+      <p begin="00:00:07.000" end="00:00:08.000">Top<br/><br/>Bottom</p>
+    """)
+        self.assertEqual(
+            content,
+            "1\n00:00:01,000 --> 00:00:03,000\nFirst line\n<i>Second line</i>\n\n"
+            "2\n00:00:04,000 --> 00:00:06,000\nOne sentence that the editor wrapped.\n\n"
+            "3\n00:00:07,000 --> 00:00:08,000\nTop\nBottom\n\n",
+        )
+
+    def test_convert_ttml_keeps_whitespace_when_the_document_asks_for_it(self):
+        text = '<p begin="1s" end="2s">- One   two\n  - Three\n\n  - Four</p>'
+        expected = "1\n00:00:01,000 --> 00:00:02,000\n- One   two\n  - Three\n  - Four\n\n"
+        # Inherited from the root element, and set on the subtitle itself
+        self.assertEqual(self._convert_ttml_body(text, 'xml:space="preserve"'), expected)
+        self.assertEqual(
+            self._convert_ttml_body(text.replace("<p ", '<p xml:space="preserve" ')), expected
+        )
+        # The nearest setting wins
+        self.assertIn(
+            "- One two - Three - Four\n",
+            self._convert_ttml_body(
+                text.replace("<p ", '<p xml:space="default" '), 'xml:space="preserve"'
+            ),
+        )
+
     def test_convert_dfxp_offset_times(self):
         dfxp_file = os.path.join(self.temp_dir, "ticks.dfxp")
         with open(dfxp_file, "w", encoding="utf-8") as f:
