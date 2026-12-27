@@ -146,6 +146,11 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
             collecting = False
 
             for line in ass:
+                if line.startswith("[") and line.strip().endswith("]"):
+                    # A new section (e.g. [Aegisub Project Garbage] after
+                    # [Events]) is not part of the last subtitle
+                    collecting = False
+                    continue
                 if line.startswith("Dialogue:"):
                     collecting = True
                     if buffer:
@@ -158,7 +163,14 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
 
                     start = parts[1].strip()
                     end = parts[2].strip()
-                    text = parts[9].replace("\\N", "\n").strip()
+                    # \N and \n are line breaks, \h is a hard space
+                    text = (
+                        parts[9]
+                        .replace("\\N", "\n")
+                        .replace("\\n", "\n")
+                        .replace("\\h", " ")
+                        .strip()
+                    )
 
                     # Replace ASS/SSA tags with SRT tags
                     text = _ass_overrides_to_srt(text)
@@ -172,6 +184,13 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
                     continue
                 elif collecting:
                     line = line.strip()
+                    if not line:
+                        continue
+                    line = (
+                        line.replace("\\N", "\n")
+                        .replace("\\n", "\n")
+                        .replace("\\h", " ")
+                    )
                     # Replace ASS/SSA tags with SRT tags
                     line = line.replace("{i}", "<i>").replace("{/i}", "</i>")
                     line = line.replace("{u}", "<u>").replace("{/u}", "</u>")
