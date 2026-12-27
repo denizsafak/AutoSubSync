@@ -5,6 +5,7 @@ This module provides functionality to convert various subtitle formats to SRT fo
 Supported formats include: SUB, ASS/SSA, TTML/DFXP/ITT, VTT, SBV, STL, and SMI.
 """
 
+import html
 import os
 import re
 import texts
@@ -390,6 +391,10 @@ def convert_vtt_to_srt(input_file: str, output_file: str) -> None:
                         if not next_line:
                             break
                         cleaned_line = tag_pattern.sub("", next_line)
+                        # SRT has neither tag classes (<i.loud>) nor character
+                        # references (&amp;)
+                        cleaned_line = re.sub(r"<([biu])[.\s][^>]*>", r"<\1>", cleaned_line)
+                        cleaned_line = html.unescape(cleaned_line)
                         text += cleaned_line + "\n"
                     srt.write(f"{text.strip()}\n\n")
     except Exception as e:

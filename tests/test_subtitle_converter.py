@@ -154,6 +154,24 @@ Second VTT line
         self.assertIn("00:00:01,000 --> 00:00:04,000\nHello", srt_content)
         self.assertIn("01:02:03,000 --> 01:02:05,000\nLate", srt_content)
 
+    def test_convert_vtt_decodes_references_and_drops_tag_classes(self):
+        vtt_file = os.path.join(self.temp_dir, "references.vtt")
+        with open(vtt_file, "w", encoding="utf-8") as f:
+            f.write(
+                "WEBVTT\n\n00:01.000 --> 00:03.000\n"
+                "Q&amp;A with <i.loud>AT&amp;T</i>\n<b>I</b> &lt;3 you&nbsp;too &amp;lt;\n"
+            )
+
+        converted, messages = convert_to_srt(vtt_file, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            srt_content = f.read()
+        self.assertEqual(
+            srt_content,
+            "1\n00:00:01,000 --> 00:00:03,000\n"
+            "Q&A with <i>AT&T</i>\n<b>I</b> <3 you\u00a0too &lt;\n\n",
+        )
+
     def test_convert_vtt_with_tabs_and_spaces(self):
         source = os.path.join(self.temp_dir, "mixed.vtt")
         output = os.path.join(self.temp_dir, "mixed.srt")
