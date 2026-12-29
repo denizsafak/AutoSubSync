@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QProgressBar,
 )
-from PyQt6.QtCore import pyqtSignal, QObject
+from PyQt6.QtCore import Qt, pyqtSignal, QObject
 from PyQt6.QtGui import QTextCursor, QColor, QFont, QTextCharFormat, QFontDatabase
 from constants import DEFAULT_OPTIONS, COLORS, SYNC_TOOLS, AUTOMATIC_SAVE_MAP
 from utils import get_resource_path, get_logs_directory, open_folder
@@ -69,6 +69,10 @@ class LogWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(15)
         self.log_text = QTextEdit(readOnly=True)
+        self.log_text.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
+        text_options = self.log_text.document().defaultTextOption()
+        text_options.setTextDirection(Qt.LayoutDirection.LeftToRight)
+        self.log_text.document().setDefaultTextOption(text_options)
         self.log_text.setFont(_get_log_font())
 
         self.log_text.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
