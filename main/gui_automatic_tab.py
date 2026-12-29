@@ -864,6 +864,12 @@ def update_sync_tool_options(self, tool):
 
     # Special handling for lapse mode and split_penalty enabling/disabling
     if tool == "lapse":
+        whisper = self.tool_option_widgets.get("use_whisper")
+        model = self.tool_option_widgets.get("whisper_model")
+        if whisper and model:
+            model.setEnabled(whisper.isChecked())
+            whisper.toggled.connect(model.setEnabled)
+
         split_slider = self.tool_option_widgets.get("split_penalty")
         mode_dropdown = self.tool_option_widgets.get("mode")
         if split_slider and mode_dropdown:

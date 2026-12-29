@@ -666,7 +666,8 @@ def build_cmd(
             from resources import whisper_download
 
             model_path = (
-                config.get("_lapse_whisper_model") or whisper_download.installed_model()
+                config.get("_lapse_whisper_model")
+                or whisper_download.installed_model(whisper_download.selected_model(config))
             )
             if model_path:
                 cmd.extend(["--whisper", model_path])
@@ -1382,6 +1383,7 @@ def run_sync(
                             from resources import whisper_download
 
                             _, model_path = whisper_download.ensure_whisper(
+                                model_name=whisper_download.selected_model(effective_config),
                                 log_cb=lambda m: callbacks._log(m, "grey")
                             )
                             effective_config["_lapse_whisper_model"] = model_path
