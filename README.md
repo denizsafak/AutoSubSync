@@ -132,6 +132,10 @@ To access the GUI, open your web browser and go to: [http://localhost:6080](http
 3. Select a sync tool (ffsubsync, autosubsync, alass, or lapse)
 4. Click `Start`
 
+To display two languages together, select **Settings → Also save a dual ASS with the reference subtitle**. Use an already timed subtitle as the reference and the second language as the input. In addition to the normal output, AutoSubSync saves a UTF-8 `.dual.ass` file beside it. The reference appears at the top and the synced text at the bottom. Each track keeps its own cue timings and line breaks. The combined file uses plain text with two fixed styles.
+
+This option applies to local text subtitle references (SRT, ASS, SSA or WebVTT) in individual and batch syncs. Existing dual files are kept and new exports are numbered. If export fails, the synced file is still available and the log explains the export error.
+
 ### Batch Mode
 
 1. Enable Batch Mode
@@ -159,6 +163,9 @@ assy-cli sync video.mkv subs.srt -o synced.srt --json
 
 # Use an audio file as the sync reference
 assy-cli sync audio.mp3 subs.srt -o synced.srt
+
+# Also write synced.dual.ass. JSON includes dual_output on export or dual_error on failure.
+assy-cli sync english.srt spanish.srt -o synced.srt --dual-ass --json
 
 # Prefer a matching embedded subtitle stream as the sync reference
 assy-cli sync video.mkv subs.srt --embedded-subtitles

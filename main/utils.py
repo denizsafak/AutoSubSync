@@ -403,11 +403,11 @@ def detect_encoding(file_path):
         if detectors is cchardet and candidate == "johab" and (confidence or 0) < 0.9:
             continue
 
-        # Without cchardet, chardet occasionally returns MacLatin2 at very low confidence
-        # on English/Western CP1252 punctuation (smart quotes/em-dashes).
+        # Low-confidence Mac guesses can corrupt Western CP1252 text
+        # (e.g. chardet 7 reads French "Ça" as "«a" with MacRoman).
         if (
             detectors is chardet
-            and candidate == "mac_latin2"
+            and _canonical_encoding(candidate) in ("mac-latin2", "mac-roman")
             and (confidence or 0) < 0.2
             and charset_normalizer is not None
         ):

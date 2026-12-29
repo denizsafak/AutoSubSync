@@ -788,6 +788,32 @@ KEEP_EXTRACTED_SUBTITLES = {
     "ur_PK": "نکالے گئے سب ٹائٹلز محفوظ رکھیں",
 }
 
+DUAL_ASS = {
+    "en_US": "Also save a dual ASS with the reference subtitle",
+    "es_ES": "Guardar también un ASS doble con el subtítulo de referencia",
+    "tr_TR": "Referans altyazıyla çift dilli ASS de kaydet",
+    "zh_CN": "同时将参考字幕和同步字幕另存为双语 ASS",
+    "ru_RU": "Также сохранять двойные субтитры ASS с эталоном",
+    "pl_PL": "Zapisuj też dwujęzyczny plik ASS z napisami wzorcowymi",
+    "uk_UA": "Також зберігати двомовний ASS з еталонними субтитрами",
+    "ja_JP": "参照字幕を含む二言語 ASS も保存",
+    "ko_KR": "참조 자막을 포함한 이중 자막 ASS도 저장",
+    "hi_IN": "संदर्भ उपशीर्षक के साथ दोहरी ASS फ़ाइल भी सहेजें",
+    "bn_BD": "রেফারেন্স সাবটাইটেলসহ দ্বিভাষিক ASS-ও সংরক্ষণ করুন",
+    "it_IT": "Salva anche un ASS bilingue con i sottotitoli di riferimento",
+    "fr_FR": "Enregistrer aussi un ASS bilingue avec les sous-titres de référence",
+    "de_DE": "Zusätzlich zweisprachige ASS mit Referenzuntertiteln speichern",
+    "pt_PT": "Guardar também um ASS bilingue com as legendas de referência",
+    "ar_SA": "حفظ ملف ASS مزدوج مع الترجمة المرجعية أيضًا",
+    "vi_VN": "Lưu thêm tệp ASS song ngữ với phụ đề tham chiếu",
+    "fa_IR": "ذخیرهٔ فایل ASS دوزبانه با زیرنویس مرجع",
+    "id_ID": "Simpan juga ASS dwibahasa dengan takarir referensi",
+    "ms_MY": "Simpan juga ASS dwibahasa dengan sari kata rujukan",
+    "th_TH": "บันทึกไฟล์ ASS สองภาษาพร้อมคำบรรยายอ้างอิงด้วย",
+    "ur_PK": "حوالہ سب ٹائٹل کے ساتھ دو زبانوں کی ASS فائل بھی محفوظ کریں",
+    "zh_TW": "另存包含參考字幕與同步字幕的雙語 ASS",
+}
+
 KEEP_CONVERTED_SUBTITLES = {
     "en_US": "Keep converted subtitles",
     "es_ES": "Mantener subtítulos convertidos",
