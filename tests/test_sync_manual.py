@@ -83,6 +83,21 @@ class TestShiftSubtitle(unittest.TestCase):
                     lines = f.read().splitlines()
                 self.assertEqual(lines[1:-1], [f"<p {times}>Line</p>" for times in shifted.values()])
 
+    def test_shift_ttml_uses_the_declared_frame_rate(self):
+        source = os.path.join(self.temp_dir, "frames.itt")
+        output = os.path.join(self.temp_dir, "shifted.itt")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write('<tt xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="30"><body><div>\n'
+                    '<p begin="00:00:01:29" end="00:00:59:15">Line</p>\n'
+                    '<p begin="30f" end="75f">Line</p>\n</div></body></tt>')
+
+        shift_subtitle(source, 1000, output)
+
+        with open(output, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertEqual(lines[1], '<p begin="00:00:02:29" end="00:01:00:15">Line</p>')
+        self.assertEqual(lines[2], '<p begin="2s" end="3.5s">Line</p>')
+
     def test_shift_microdvd_sub_frames(self):
         sub_file = os.path.join(self.temp_dir, "movie.sub")
         with open(sub_file, "w", encoding="utf-8") as f:

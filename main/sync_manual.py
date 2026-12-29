@@ -118,7 +118,7 @@ def shift_subtitle(
                 h, m, s, f = map(int, parts)
                 return (h * 3600 + m * 60 + s) * 1000 + (f * 40)  # 25 fps
             elif fmt == "ttml":
-                return round(_ttml_seconds(time_str, tick_rate) * 1000)
+                return round(_ttml_seconds(time_str, tick_rate, frame_rate) * 1000)
             return None
         except (ValueError, IndexError):
             return None
@@ -149,8 +149,8 @@ def shift_subtitle(
                 return f"{total_seconds:.3f}".rstrip("0").rstrip(".") + "s"
             elif original and original.count(":") == 3:
                 # SMPTE format
-                frames = int(round(ms_remainder / 1000 * 25))  # 25 fps
-                return f"{h:02}:{m:02}:{s:02}:{frames:02}"
+                seconds, frames = divmod(round(ms * frame_rate / 1000), frame_rate)
+                return f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}:{frames:02}"
             else:
                 # Clock time: a comma (SRT style) is not valid here
                 return f"{h:02}:{m:02}:{s:02}.{ms_remainder:03}"
@@ -184,6 +184,9 @@ def shift_subtitle(
     # TTML times can be ticks ("10010000t"), ttp:tickRate of them per second
     tick_header = next((m for m in map(re.compile(r'tickRate="(\d+)"').search, lines) if m), None)
     tick_rate = float(tick_header.group(1)) if tick_header else 1
+    # Times can end in a frame number ("00:00:01:12"), ttp:frameRate of them per second
+    frame_header = next((m for m in map(re.compile(r'frameRate="([1-9]\d*)"').search, lines) if m), None)
+    frame_rate = int(frame_header.group(1)) if frame_header else 25
 
     def shift_ttml(line: str) -> str:
         return re.sub(
