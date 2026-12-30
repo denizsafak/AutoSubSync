@@ -132,6 +132,10 @@ To access the GUI, open your web browser and go to: [http://localhost:6080](http
 3. Select a sync tool (ffsubsync, autosubsync, alass, or lapse)
 4. Click `Start`
 
+To display two languages together, select **Settings → Also save a dual ASS with the reference subtitle**. Use an already timed subtitle as the reference and the second language as the input. In addition to the normal output, AutoSubSync saves a UTF-8 `.dual.ass` file beside it. The reference appears at the top and the synced text at the bottom. Each track keeps its own cue timings and line breaks. The combined file uses plain text with two fixed styles.
+
+This option applies to local text subtitle references (SRT, ASS, SSA or WebVTT) in individual and batch syncs. Existing dual files are kept and new exports are numbered. If export fails, the synced file is still available and the log explains the export error.
+
 ### Batch Mode
 
 1. Enable Batch Mode
@@ -159,6 +163,9 @@ assy-cli sync video.mkv subs.srt -o synced.srt --json
 
 # Use an audio file as the sync reference
 assy-cli sync audio.mp3 subs.srt -o synced.srt
+
+# Also write synced.dual.ass. JSON includes dual_output on export or dual_error on failure.
+assy-cli sync english.srt spanish.srt -o synced.srt --dual-ass --json
 
 # Prefer a matching embedded subtitle stream as the sync reference
 assy-cli sync video.mkv subs.srt --embedded-subtitles
@@ -248,6 +255,14 @@ Extract embedded subtitle tracks directly from a video file and sync them:
 Each sync tool has its own settings on the Automatic tab. Use `Other options` for advanced tool-specific settings, and `Additional arguments` for custom command-line flags. Additional arguments take priority over the app's settings, so you won't pass the same option twice. Use `Restore to defaults` to reset the selected tool to its defaults while keeping your Additional arguments.
 
 Advanced settings include ffsubsync quality and offset limits, segmented sampling, audio-track selection, strict mode, and maximum duration; ALASS negative timestamps, alignment interval, and subtitle framerate; and LAPSE confidence, snapping, audio-track, and minimum-shift controls.
+
+#### Choosing a Whisper model in LAPSE
+
+In **Automatic → LAPSE**, enable **Use Whisper speech model** and choose a **Whisper model**. The default is still `base`. The size next to each name gives the approximate download size. The `.en` variants are English-only.
+
+The first sync with a media reference downloads whisper-cli and the selected model if needed. Switching back to a cached model reuses its file. A manual `--whisper` argument takes precedence. For a saved configuration, set `lapse_use_whisper` to `true` and `lapse_whisper_model` to the filename, for example `ggml-small.en-tdrz.bin`.
+
+The [whisper.cpp models](https://github.com/ggml-org/whisper.cpp/blob/master/models/README.md) are used here for LAPSE's speech filter. Choosing the [tinydiarize model](https://huggingface.co/akashmjn/tinydiarize-whisper.cpp) does not add speaker labels to subtitles or change whisper-cli's hardware backend.
 
 ---
 
@@ -420,7 +435,7 @@ Run AutoSubSync from a USB drive or any writable folder without leaving files in
 - `config.json`, `processed_items.db`, and `library_folders.db`
 - `logs/` (sync logs) and `cache/lapse/` (LAPSE `.spans` cache)
 - `bin/lapse/<os>-<arch>/` and `bin/whisper/<os>-<arch>/` (downloaded binaries per platform, safe to share one USB drive across Windows, Linux, and macOS)
-- `bin/whisper/ggml-base.bin` (shared Whisper model weights)
+- `bin/whisper/ggml-*.bin` (cached Whisper models shared across platforms)
 
 **Supported releases:** Windows ZIP (`.exe` folder), Linux `AppImage` (next to the `.AppImage`) and `tar.gz`, and writable macOS `.app` bundles (next to `AutoSubSync.app`).
 

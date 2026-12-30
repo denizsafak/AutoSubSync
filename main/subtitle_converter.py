@@ -33,10 +33,8 @@ def convert_sub_to_srt(input_file: str, output_file: str) -> None:
             # gives the frame rate (23.976 without it, as ffmpeg assumes)
             fps = 23.976
 
-            while True:
-                line = sub.readline().strip()
-                if not line:
-                    break
+            for line in sub:
+                line = line.strip()
 
                 match = re.match(r"\{(\d+)\}\{(\d+)\}(.*)", line)
                 if match:
@@ -55,25 +53,25 @@ def convert_sub_to_srt(input_file: str, output_file: str) -> None:
                     srt.write(f"{formatted_start} --> {formatted_end}\n")
                     srt.write("\n".join(text_lines) + "\n\n")
                     srt_counter += 1
-                else:
-                    timestamps = line
+                # Only a line with two times starts a SubViewer subtitle, so that
+                # the header right above the first one is not taken for it
+                elif re.fullmatch(r"[\d:.]+\s*,\s*[\d:.]+", line):
+                    start, end = line.split(",")
                     text_lines = []
 
-                    while True:
-                        next_line = sub.readline().strip()
+                    for next_line in sub:
+                        next_line = next_line.strip()
                         if not next_line:
                             break
                         text_lines.append(next_line.replace("[br]", "\n"))
 
-                    if "," in timestamps:
-                        start, end = timestamps.split(",")
-                        formatted_start = format_sub_time(start)
-                        formatted_end = format_sub_time(end)
+                    formatted_start = format_sub_time(start)
+                    formatted_end = format_sub_time(end)
 
-                        srt.write(f"{srt_counter}\n")
-                        srt.write(f"{formatted_start} --> {formatted_end}\n")
-                        srt.write("\n".join(text_lines) + "\n\n")
-                        srt_counter += 1
+                    srt.write(f"{srt_counter}\n")
+                    srt.write(f"{formatted_start} --> {formatted_end}\n")
+                    srt.write("\n".join(text_lines) + "\n\n")
+                    srt_counter += 1
     except Exception as e:
         raise IOError(texts.ERROR_CONVERTING_SUBTITLE.format(error=str(e)))
 
@@ -149,6 +147,11 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
             collecting = False
 
             for line in ass:
+                if line.startswith("[") and line.strip().endswith("]"):
+                    # A new section (e.g. [Aegisub Project Garbage] after
+                    # [Events]) is not part of the last subtitle
+                    collecting = False
+                    continue
                 if line.startswith("Dialogue:"):
                     collecting = True
                     if buffer:
@@ -161,7 +164,14 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
 
                     start = parts[1].strip()
                     end = parts[2].strip()
-                    text = parts[9].replace("\\N", "\n").strip()
+                    # \N and \n are line breaks, \h is a hard space
+                    text = (
+                        parts[9]
+                        .replace("\\N", "\n")
+                        .replace("\\n", "\n")
+                        .replace("\\h", " ")
+                        .strip()
+                    )
 
                     # Replace ASS/SSA tags with SRT tags
                     text = _ass_overrides_to_srt(text)
@@ -175,6 +185,13 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
                     continue
                 elif collecting:
                     line = line.strip()
+                    if not line:
+                        continue
+                    line = (
+                        line.replace("\\N", "\n")
+                        .replace("\\n", "\n")
+                        .replace("\\h", " ")
+                    )
                     # Replace ASS/SSA tags with SRT tags
                     line = line.replace("{i}", "<i>").replace("{/i}", "</i>")
                     line = line.replace("{u}", "<u>").replace("{/u}", "</u>")
@@ -236,12 +253,20 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
         raise ValueError(texts.ERROR_PARSING_XML.format(error=str(e)))
     except Exception as e:
         raise IOError(texts.ERROR_READING_FILE.format(error=str(e)))
-    captions = [elem for elem in root.iter() if strip_namespace(elem.tag) == "p"]
+    captions = list(_ttml_captions(root))
     tick_rate = float(root.attrib.get("{http://www.w3.org/ns/ttml#parameter}tickRate", 1))
+    frame_rate = int(root.attrib.get("{http://www.w3.org/ns/ttml#parameter}frameRate", 25))
+    if frame_rate <= 0:
+        raise ValueError("TTML frameRate must be positive")
     with open(output_file, "w", encoding="utf-8", errors="replace") as srt:
-        for idx, caption in enumerate(captions, 1):
-            begin = format_ttml_time(caption.attrib.get("begin"), tick_rate)
-            end = format_ttml_time(caption.attrib.get("end"), tick_rate)
+        for idx, (caption, keep_space) in enumerate(captions, 1):
+            begin = format_ttml_time(caption.attrib.get("begin"), tick_rate, frame_rate)
+            if "end" not in caption.attrib and "dur" in caption.attrib:
+                start = _ttml_seconds(caption.attrib["begin"], tick_rate, frame_rate)
+                duration = _ttml_seconds(caption.attrib["dur"], tick_rate, frame_rate)
+                end = format_ms_to_srt_time(round((start + duration) * 1000))
+            else:
+                end = format_ttml_time(caption.attrib.get("end"), tick_rate, frame_rate)
 
             def process_element(elem):
                 text = ""
@@ -272,7 +297,7 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
                         end_tags.insert(0, "</font>")
                 # Add text content
                 if elem.text:
-                    text += elem.text
+                    text += _ttml_text(elem.text, keep_space)
                 # Recursively process child elements
                 for child in elem:
                     text += process_element(child)
@@ -281,43 +306,83 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
                     text += end_tag
                 # Add tail text
                 if elem.tail:
-                    text += elem.tail
+                    text += _ttml_text(elem.tail, keep_space)
                 return text
 
             # Process caption content
-            text = process_element(caption)
+            lines = process_element(caption).split("\n")
+            if not keep_space:
+                lines = [re.sub(r" {2,}", " ", line).strip() for line in lines]
+            # A blank line would end the SRT subtitle and cut off the rest
+            text = "\n".join(line for line in lines if line.strip())
             srt.write(f"{idx}\n")
             srt.write(f"{begin} --> {end}\n")
             srt.write(f"{text.strip()}\n\n")
 
 
-def format_ttml_time(timestamp: str, tick_rate: float = 1) -> str:
+def _ttml_captions(elem: ET.Element, keep_space: bool = False):
+    """Yield every <p> in document order with whether xml:space="preserve" applies to it."""
+    space = elem.attrib.get("{http://www.w3.org/XML/1998/namespace}space")
+    if space is not None:
+        keep_space = space == "preserve"
+    if strip_namespace(elem.tag) == "p":
+        yield elem, keep_space
+    for child in elem:
+        yield from _ttml_captions(child, keep_space)
+
+
+def _ttml_text(text: str, keep_space: bool) -> str:
+    """Collapse line breaks and indentation of the XML source, which TTML shows as one space."""
+    return text if keep_space else re.sub(r"[ \t\r\n]+", " ", text)
+
+
+def _ttml_offset(timestamp: str, tick_rate: float, frame_rate: int = 25) -> str:
+    """Convert offsets to seconds and leave clock times unchanged."""
+    # Offset times: "1.5s", "1500ms", "2m", "1h", "36f", "10010000t"
+    offset = re.fullmatch(r"(\d+(?:\.\d+)?)(h|ms|m|s|f|t)", timestamp.strip())
+    if offset:
+        scale = {"h": 3600, "m": 60, "s": 1, "ms": 0.001, "f": 1 / frame_rate, "t": 1 / tick_rate}[offset[2]]
+        return str(float(offset[1]) * scale)
+    return timestamp
+
+
+def _ttml_seconds(timestamp: str, tick_rate: float, frame_rate: int = 25) -> float:
+    """Keep fractional seconds until the start and duration have been added."""
+    if ":" not in timestamp:
+        return float(_ttml_offset(timestamp, tick_rate, frame_rate))
+    clock = format_ttml_time(timestamp, tick_rate, frame_rate)
+    hours, minutes, seconds = clock.replace(",", ".").split(":")
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def format_ttml_time(timestamp: str, tick_rate: float = 1, frame_rate: int = 25) -> str:
     """Format TTML timestamp to SRT time format.
 
     Args:
         timestamp: TTML timestamp string
         tick_rate: ttp:tickRate of the document, for times in ticks ("10010000t")
+        frame_rate: ttp:frameRate for HH:MM:SS:FF timestamps
 
     Returns:
         Formatted time string in SRT format
     """
-    # Offset times: "1.5s", "1500ms", "2m", "1h", "10010000t"
-    offset = re.fullmatch(r"(\d+(?:\.\d+)?)(h|ms|m|s|t)", timestamp.strip())
-    if offset:
-        scale = {"h": 3600, "m": 60, "s": 1, "ms": 0.001, "t": 1 / tick_rate}[offset[2]]
-        timestamp = str(float(offset[1]) * scale)
+    timestamp = _ttml_offset(timestamp, tick_rate, frame_rate)
     # Check for SMPTE format HH:MM:SS:FF
     if timestamp.count(":") == 3:
         try:
             hours, minutes, seconds, frames = map(int, timestamp.split(":"))
-            frame_rate = 25  # Adjust frame rate as needed
             milliseconds = int((frames / frame_rate) * 1000)
             return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milliseconds:03d}"
         except ValueError:
             return timestamp
     # Check if already in HH:MM:SS format
     elif ":" in timestamp:
-        return timestamp.replace(".", ",")
+        # SRT needs exactly three decimals, TTML allows any number of them, or none
+        clock = re.fullmatch(r"(\d+):(\d+):(\d+(?:\.\d+)?)", timestamp.strip())
+        if not clock:
+            return timestamp.replace(".", ",")
+        hours, minutes, seconds = clock.groups()
+        return format_ms_to_srt_time(round((int(hours) * 3600 + int(minutes) * 60 + float(seconds)) * 1000))
     # Convert from seconds to HH:MM:SS,mmm
     else:
         try:
@@ -350,7 +415,7 @@ def convert_vtt_to_srt(input_file: str, output_file: str) -> None:
             tag_pattern = re.compile(r"</?(?!" + "|".join(allowed_tags) + r")\w+[^>]*>")
             for line in vtt:
                 match = re.match(
-                    r"((?:\d{2,}:)?\d{2}:\d{2}\.\d{3}) --> ((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})",
+                    r"((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})[ \t]+-->[ \t]+((?:\d{2,}:)?\d{2}:\d{2}\.\d{3})(?=[ \t]|$)",
                     line,
                 )
                 if match:
@@ -370,6 +435,10 @@ def convert_vtt_to_srt(input_file: str, output_file: str) -> None:
                         if not next_line:
                             break
                         cleaned_line = tag_pattern.sub("", next_line)
+                        # SRT has neither tag classes (<i.loud>) nor character
+                        # references (&amp;)
+                        cleaned_line = re.sub(r"<([biu])[.\s][^>]*>", r"<\1>", cleaned_line)
+                        cleaned_line = html.unescape(cleaned_line)
                         text += cleaned_line + "\n"
                     srt.write(f"{text.strip()}\n\n")
     except Exception as e:

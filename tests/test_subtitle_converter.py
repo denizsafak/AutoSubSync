@@ -80,6 +80,31 @@ Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Next line
         self.assertIn("00:00:01,000 --> 00:00:03,000\n<i>Italic</i> start and <b>bold</b>\n\n", srt_content)
         self.assertNotIn("translator note", srt_content)
 
+    def test_convert_ass_escapes_and_trailing_section(self):
+        ass_content = """[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,First\\hpart\\nsecond part
+Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Last line
+
+[Aegisub Project Garbage]
+Audio File: episode.mkv
+Video File: episode.mkv
+"""
+        ass_file = os.path.join(self.temp_dir, "escapes.ass")
+        with open(ass_file, "w", encoding="utf-8") as f:
+            f.write(ass_content)
+
+        out_srt = os.path.join(self.temp_dir, "escapes.srt")
+        convert_ass_to_srt(ass_file, out_srt)
+        with open(out_srt, "r", encoding="utf-8") as f:
+            srt_content = f.read()
+
+        self.assertEqual(
+            srt_content,
+            "1\n00:00:01,000 --> 00:00:03,000\nFirst part\nsecond part\n\n"
+            "2\n00:00:05,000 --> 00:00:06,000\nLast line\n\n",
+        )
+
     def test_convert_microdvd_frames(self):
         sub_file = os.path.join(self.temp_dir, "frames.sub")
         with open(sub_file, "w", encoding="utf-8") as f:
@@ -92,6 +117,32 @@ Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Next line
 
         self.assertTrue(srt_content.startswith("1\n00:00:10,000 --> 00:00:20,000\nHello\nworld\n\n"))
         self.assertIn("2\n00:00:40,000 --> 00:00:44,000\nSecond", srt_content)
+
+    def test_convert_sub_keeps_every_subtitle(self):
+        subviewer = "00:00:01.00,00:00:02.00\nFirst\n\n{}00:00:03.00,00:00:04.00\nSecond\n"
+        microdvd = "{{1}}{{1}}25.000\n{}{{25}}{{50}}First\n{}{{75}}{{100}}Second\n"
+        header = ("[INFORMATION]\n[TITLE]Movie\n[END INFORMATION]\n[SUBTITLE]\n"
+                  "[COLF]&HFFFFFF,[STYLE]bd,[SIZE]18,[FONT]Arial\n")
+        files = {
+            "subviewer_header": header + subviewer.format(""),
+            "subviewer_empty_line": subviewer.format("\n"),
+            "microdvd_empty_line": microdvd.format("", "\n"),
+            "microdvd_default_style": microdvd.format("{DEFAULT}{}{c:$ffffff}\n", ""),
+        }
+        for name, content in files.items():
+            with self.subTest(name):
+                sub_file = os.path.join(self.temp_dir, f"{name}.sub")
+                with open(sub_file, "w", encoding="utf-8") as f:
+                    f.write(content)
+
+                out_srt = os.path.join(self.temp_dir, f"{name}.srt")
+                convert_sub_to_srt(sub_file, out_srt)
+                with open(out_srt, "r", encoding="utf-8") as f:
+                    self.assertEqual(
+                        f.read(),
+                        "1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n"
+                        "2\n00:00:03,000 --> 00:00:04,000\nSecond\n\n",
+                    )
 
     def test_convert_vtt_to_srt(self):
         vtt_content = """WEBVTT
@@ -127,6 +178,36 @@ Second VTT line
             srt_content = f.read()
         self.assertIn("00:00:01,000 --> 00:00:04,000\nHello", srt_content)
         self.assertIn("01:02:03,000 --> 01:02:05,000\nLate", srt_content)
+
+    def test_convert_vtt_decodes_references_and_drops_tag_classes(self):
+        vtt_file = os.path.join(self.temp_dir, "references.vtt")
+        with open(vtt_file, "w", encoding="utf-8") as f:
+            f.write(
+                "WEBVTT\n\n00:01.000 --> 00:03.000\n"
+                "Q&amp;A with <i.loud>AT&amp;T</i>\n<b>I</b> &lt;3 you&nbsp;too &amp;lt;\n"
+            )
+
+        converted, messages = convert_to_srt(vtt_file, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            srt_content = f.read()
+        self.assertEqual(
+            srt_content,
+            "1\n00:00:01,000 --> 00:00:03,000\n"
+            "Q&A with <i>AT&T</i>\n<b>I</b> <3 you\u00a0too &lt;\n\n",
+        )
+
+    def test_convert_vtt_with_tabs_and_spaces(self):
+        source = os.path.join(self.temp_dir, "mixed.vtt")
+        output = os.path.join(self.temp_dir, "mixed.srt")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write("WEBVTT\n\n00:01.000 --> 00:02.000\nFirst\n\n"
+                    "00:00:03.000  -->\t00:00:04.000 align:start\nSecond\n")
+
+        convert_vtt_to_srt(source, output)
+
+        with open(output, encoding="utf-8") as f:
+            self.assertIn("2\n00:00:03,000 --> 00:00:04,000\nSecond", f.read())
 
     def test_convert_smi_decodes_entities_once_after_removing_tags(self):
         smi_file = os.path.join(self.temp_dir, "entities.smi")
@@ -179,6 +260,125 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Wrapper test
         self.assertIsNotNone(converted)
         self.assertTrue(os.path.exists(converted))
         self.assertTrue(converted.endswith(".srt"))
+
+    def test_convert_ttml_frame_clock(self):
+        for attr, fraction in [
+            ('ttp:frameRate="30"', "500"),
+            ('ttp:frameRate="25"', "600"),
+            ("", "600"),
+        ]:
+            with self.subTest(frame_rate=attr):
+                source = os.path.join(self.temp_dir, "frames.ttml")
+                with open(source, "w", encoding="utf-8") as f:
+                    f.write(f"""<tt xmlns="http://www.w3.org/ns/ttml"
+                        xmlns:ttp="http://www.w3.org/ns/ttml#parameter"
+                        ttp:timeBase="smpte" {attr}><body><div>
+<p begin="00:00:01:15" end="00:00:02:15">End</p>
+<p begin="00:00:03:00" dur="00:00:00:15">Duration</p>
+</div></body></tt>""")
+                converted, messages = convert_to_srt(source, self.temp_dir)
+                self.assertIsNotNone(converted, messages)
+                with open(converted, encoding="utf-8") as f:
+                    content = f.read()
+                self.assertIn(f"00:00:01,{fraction} --> 00:00:02,{fraction}", content)
+                self.assertIn(f"00:00:03,000 --> 00:00:03,{fraction}", content)
+
+    def test_invalid_ttml_frame_rate_does_not_create_output(self):
+        source = os.path.join(self.temp_dir, "invalid.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write('<tt xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="0"/>')
+        converted, _ = convert_to_srt(source, self.temp_dir)
+        self.assertIsNone(converted)
+        self.assertFalse(os.path.exists(os.path.join(self.temp_dir, "converted_invalid.srt")))
+
+    def test_convert_ttml_duration_without_end(self):
+        source = os.path.join(self.temp_dir, "duration.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write("""<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="1000"><body><div>
+<p begin="00:00:59.750" dur="500ms">Next minute</p>
+<p begin="3599.9s" dur="250t">Next hour</p>
+<p begin="1h" dur="00:00:02.5">Clock duration</p>
+<p begin="3900s" end="3901s">Explicit end</p>
+<p begin="01:05:02.4" end="01:05:04.25">Keep clock precision</p>
+</div></body></tt>""")
+        converted, messages = convert_to_srt(source, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("00:00:59,750 --> 00:01:00,250", content)
+        self.assertIn("00:59:59,900 --> 01:00:00,150", content)
+        self.assertIn("01:00:00,000 --> 01:00:02,500", content)
+        self.assertIn("01:05:00,000 --> 01:05:01,000", content)
+        self.assertIn("01:05:02,400 --> 01:05:04,250", content)
+
+    def test_convert_ttml_times_have_three_decimals(self):
+        # Players read "00:00:01,5" as 1.005 seconds and skip "00:00:01" and "30f"
+        times = {
+            'begin="00:00:01" end="00:00:03"': "00:00:01,000 --> 00:00:03,000",
+            'begin="00:00:01.5" end="00:00:03.25"': "00:00:01,500 --> 00:00:03,250",
+            'begin="00:00:01.250000" end="00:00:59.9996"': "00:00:01,250 --> 00:01:00,000",
+            'begin="30f" end="75f"': "00:00:01,000 --> 00:00:02,500",
+            'begin="00:00:01.5" dur="15f"': "00:00:01,500 --> 00:00:02,000",
+        }
+        source = os.path.join(self.temp_dir, "decimals.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write('<tt xmlns="http://www.w3.org/ns/ttml" '
+                    'xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="30"><body><div>\n')
+            f.writelines(f"<p {time}>Line</p>\n" for time in times)
+            f.write("</div></body></tt>")
+        converted, messages = convert_to_srt(source, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            self.assertEqual([line for line in f.read().splitlines() if "-->" in line], list(times.values()))
+
+    def _convert_ttml_body(self, body, root_attrs=""):
+        source = os.path.join(self.temp_dir, "whitespace.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write(
+                f'<tt xmlns="http://www.w3.org/ns/ttml" {root_attrs}>'
+                f"<body><div>{body}</div></body></tt>"
+            )
+        converted, messages = convert_to_srt(source, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            return f.read()
+
+    def test_convert_indented_ttml_has_no_blank_lines_inside_a_subtitle(self):
+        # A blank line ends an SRT subtitle, so "Second line" was cut off
+        content = self._convert_ttml_body("""
+      <p begin="00:00:01.000" end="00:00:03.000">
+        <span>First line</span>
+        <br/>
+        <span style="italic">Second line</span>
+      </p>
+      <p begin="00:00:04.000" end="00:00:06.000">
+        One sentence that the
+        editor wrapped.
+      </p>
+      <p begin="00:00:07.000" end="00:00:08.000">Top<br/><br/>Bottom</p>
+    """)
+        self.assertEqual(
+            content,
+            "1\n00:00:01,000 --> 00:00:03,000\nFirst line\n<i>Second line</i>\n\n"
+            "2\n00:00:04,000 --> 00:00:06,000\nOne sentence that the editor wrapped.\n\n"
+            "3\n00:00:07,000 --> 00:00:08,000\nTop\nBottom\n\n",
+        )
+
+    def test_convert_ttml_keeps_whitespace_when_the_document_asks_for_it(self):
+        text = '<p begin="1s" end="2s">- One   two\n  - Three\n\n  - Four</p>'
+        expected = "1\n00:00:01,000 --> 00:00:02,000\n- One   two\n  - Three\n  - Four\n\n"
+        # Inherited from the root element, and set on the subtitle itself
+        self.assertEqual(self._convert_ttml_body(text, 'xml:space="preserve"'), expected)
+        self.assertEqual(
+            self._convert_ttml_body(text.replace("<p ", '<p xml:space="preserve" ')), expected
+        )
+        # The nearest setting wins
+        self.assertIn(
+            "- One two - Three - Four\n",
+            self._convert_ttml_body(
+                text.replace("<p ", '<p xml:space="default" '), 'xml:space="preserve"'
+            ),
+        )
 
     def test_convert_dfxp_offset_times(self):
         dfxp_file = os.path.join(self.temp_dir, "ticks.dfxp")

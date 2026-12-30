@@ -7,6 +7,8 @@ The module exports:
 - All the UI setup and functionality for the automatic synchronization tab
 """
 
+import html
+import json
 import os
 import logging
 import texts
@@ -28,10 +30,11 @@ from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
 )
-from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtCore import QProcess, QSize, Qt, QTimer
 from constants import (
     COLORS,
     DEFAULT_OPTIONS,
+    FFPROBE_EXECUTABLE,
     SYNC_TOOLS,
     AUTOMATIC_SAVE_MAP,
     is_video_extension,
@@ -304,30 +307,28 @@ def setup_auto_sync_tab(self):
     self.sync_options_group.setLayout(self.sync_options_layout)
     controls.addWidget(self.sync_options_group)
 
-    # Position the ?, +, other_options, and restore_defaults buttons in the top right of the group box
+    # Anchor action buttons at the trailing edge, opposite the checkboxes.
     self.btn_tool_info.setParent(self.sync_options_group)
     self.btn_add_args.setParent(self.sync_options_group)
     self.btn_other_options.setParent(self.sync_options_group)
     self.btn_restore_defaults.setParent(self.sync_options_group)
 
     def _move_buttons(event=None):
-        # Order: [Show tool info (?)] [Additional arguments (+)] [Restore to defaults] [Other options (tune)]
-        if not self.btn_other_options.isHidden():
-            x_other = self.sync_options_group.width() - self.btn_other_options.width() - 10
-            x_restore = x_other - self.btn_restore_defaults.width() - 5
-            self.btn_other_options.move(x_other, 30)
-            self.btn_other_options.raise_()
-        else:
-            x_restore = self.sync_options_group.width() - self.btn_restore_defaults.width() - 10
-
-        x_add = x_restore - self.btn_add_args.width() - 5
-        x_info = x_add - self.btn_tool_info.width() - 5
-        self.btn_restore_defaults.move(x_restore, 30)
-        self.btn_add_args.move(x_add, 30)
-        self.btn_tool_info.move(x_info, 30)
-        self.btn_restore_defaults.raise_()
-        self.btn_add_args.raise_()
-        self.btn_tool_info.raise_()
+        inset = 10
+        for button in (
+            self.btn_other_options,
+            self.btn_restore_defaults,
+            self.btn_add_args,
+            self.btn_tool_info,
+        ):
+            if button is self.btn_other_options and button.isHidden():
+                continue
+            x = inset
+            if not self.sync_options_group.isRightToLeft():
+                x = self.sync_options_group.width() - button.width() - inset
+            button.move(x, 30)
+            button.raise_()
+            inset += button.width() + 5
 
     self.sync_options_group.resizeEvent = _move_buttons
     self._move_sync_options_buttons = _move_buttons
@@ -491,6 +492,7 @@ def show_add_arguments_dialog(self):
     layout.addWidget(prompt_label)
 
     line_edit = QLineEdit(current_args)
+    line_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
     line_edit.setFixedHeight(32)
     layout.addWidget(line_edit)
 
@@ -512,6 +514,74 @@ def show_add_arguments_dialog(self):
         update_config(self, args_key, args)
         self.btn_add_args.setStyleSheet(f"color: {COLORS['GREEN']};" if args else "")
         self.update_args_tooltip()
+
+
+def _set_audio_track_names(slider, streams):
+    """Use audio ordinals (a:0, a:1, ...) rather than container stream indices."""
+    names = {}
+    for index, stream in enumerate(streams):
+        if index > slider.maximum():
+            break
+        tags = stream.get("tags") or {}
+        title = tags.get("title") or tags.get("handler_name") or ""
+        title = " ".join(title.split())
+        if title == "SoundHandler":
+            title = ""
+        language = (tags.get("language") or "").strip()
+        if language.lower() == "und":
+            language = ""
+        name = " · ".join(filter(None, (title, language))) or stream.get("codec_name")
+        if name:
+            names[index] = f"{index} — {name}"
+
+    if not names:
+        return
+
+    label = slider.value_label
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    tooltip = "\n".join([slider.toolTip(), *names.values()])
+    slider.setToolTip("<qt>" + html.escape(tooltip).replace("\n", "<br>") + "</qt>")
+    label.setToolTip(slider.toolTip())
+
+    def update_label(value):
+        text = names.get(value, str(value))
+        label.setText(
+            label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 230)
+        )
+
+    slider.valueChanged.connect(update_label)
+    update_label(slider.value())
+
+
+def _load_audio_track_names(dialog, slider, path):
+    """Probe the selected video without blocking the dialog or changing settings."""
+    if not is_video_extension(path) or not os.path.isfile(path):
+        return
+
+    probe = QProcess(dialog)
+
+    def on_finished(code, status):
+        if code or status != QProcess.ExitStatus.NormalExit:
+            return
+        try:
+            data = json.loads(bytes(probe.readAllStandardOutput()))
+        except ValueError:
+            return
+        _set_audio_track_names(slider, data.get("streams") or [])
+
+    probe.finished.connect(on_finished)
+    probe.finished.connect(probe.deleteLater)
+    probe.errorOccurred.connect(probe.deleteLater)
+    dialog.finished.connect(probe.kill)
+    QTimer.singleShot(10000, probe.kill)
+    probe.start(
+        FFPROBE_EXECUTABLE,
+        [
+            "-v", "error", "-protocol_whitelist", "file", "-select_streams", "a",
+            "-show_entries", "stream=codec_name:stream_tags=language,title,handler_name",
+            "-of", "json", os.path.abspath(path),
+        ],
+    )
 
 
 def show_other_options_dialog(self):
@@ -606,6 +676,13 @@ def show_other_options_dialog(self):
             slider.valueChanged.connect(
                 lambda value, key=config_key: update_config(self, key, value)
             )
+            if option_name == "audio_track" and not getattr(
+                self, "batch_mode_enabled", False
+            ):
+                reference = getattr(self, "video_ref_input", None)
+                _load_audio_track_names(
+                    dialog, slider, getattr(reference, "file_path", None)
+                )
 
         elif option_type == "spacer":
             value = option_data.get("value", 10)
@@ -864,6 +941,12 @@ def update_sync_tool_options(self, tool):
 
     # Special handling for lapse mode and split_penalty enabling/disabling
     if tool == "lapse":
+        whisper = self.tool_option_widgets.get("use_whisper")
+        model = self.tool_option_widgets.get("whisper_model")
+        if whisper and model:
+            model.setEnabled(whisper.isChecked())
+            whisper.toggled.connect(model.setEnabled)
+
         split_slider = self.tool_option_widgets.get("split_penalty")
         mode_dropdown = self.tool_option_widgets.get("mode")
         if split_slider and mode_dropdown:

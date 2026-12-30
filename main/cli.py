@@ -163,6 +163,8 @@ def _apply_common_overrides(config: dict, args) -> None:
         config["add_tool_prefix"] = False
     if getattr(args, "suffix", None) is not None:
         config["custom_suffix"] = args.suffix
+    if getattr(args, "dual_ass", None) is not None:
+        config["dual_ass"] = args.dual_ass
 
 
 def _validate_save_mode(config: dict) -> Optional[str]:
@@ -270,6 +272,14 @@ def _prepare_reference(reference, subtitle, output_target, tool, config, args):
     return prepared
 
 
+def _dual_fields(result):
+    if result.dual_output:
+        return {"dual_output": result.dual_output}
+    if result.dual_error:
+        return {"dual_error": result.dual_error}
+    return {}
+
+
 def cmd_sync(args) -> int:
     """Run one video+subtitle sync and report the result.
 
@@ -324,6 +334,7 @@ def cmd_sync(args) -> int:
                 "input": args.subtitle,
                 "reference": args.video,
                 "output": result.output_path,
+                **_dual_fields(result),
                 "tool": result.tool_used,
                 "message": result.message,
                 "returncode": result.returncode,
@@ -517,6 +528,7 @@ def cmd_batch(args) -> int:
                     "input": subtitle,
                     "reference": video,
                     "output": result.output_path,
+                    **_dual_fields(result),
                     "tool": result.tool_used,
                     "message": result.message,
                 "returncode": result.returncode,
@@ -665,7 +677,12 @@ def cmd_version(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    def add_embedded_subtitle_flags(parser):
+    def add_subtitle_flags(parser):
+        parser.add_argument(
+            "--dual-ass",
+            action=argparse.BooleanOptionalAction,
+            help="Also save a dual ASS for subtitle references (reference above synced text)",
+        )
         group = parser.add_mutually_exclusive_group()
         group.add_argument(
             "--embedded-subtitles",
@@ -742,7 +759,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Add custom suffix to the output filename",
         metavar="SUFFIX",
     )
-    add_embedded_subtitle_flags(s)
+    add_subtitle_flags(s)
     s.add_argument("--json", action="store_true", help="Emit JSON result on stdout")
     s.set_defaults(handler=cmd_sync)
 
@@ -803,7 +820,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--prefix", action="store_true")
     g.add_argument("--no-prefix", action="store_true")
     b.add_argument("--suffix", help="Add custom suffix to the output filename", metavar="SUFFIX")
-    add_embedded_subtitle_flags(b)
+    add_subtitle_flags(b)
     skip_g = b.add_mutually_exclusive_group()
     skip_g.add_argument(
         "--skip-processed",

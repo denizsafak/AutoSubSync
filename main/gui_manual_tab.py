@@ -131,6 +131,7 @@ def setup_manual_sync_tab(self):
     self.btn_shift_minus = self._button("-", h=35, w=35)
     shift_input.addWidget(self.btn_shift_minus)
     self.shift_input = QLineEdit(self)
+    self.shift_input.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
     self.shift_input.setValidator(QIntValidator(-2147483647, 2147483647, self))
     self.shift_input.setText("0")
     self.shift_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -548,12 +549,7 @@ def _update_total_shifted_display(self):
             self.manual_input_box.total_shifted_label.setText(text)
             self.manual_input_box.total_shifted_label.adjustSize()
             self.manual_input_box.total_shifted_label.show()
-            self.manual_input_box.total_shifted_label.move(
-                10,
-                self.manual_input_box.height()
-                - self.manual_input_box.total_shifted_label.height()
-                - 10,
-            )
+            self.manual_input_box._position_corner_buttons()
             return
 
     # Hide in all other cases

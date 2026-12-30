@@ -287,6 +287,7 @@ class BatchTreeView(QTreeWidget):
 
     def __init__(self, parent_app=None):  # parent_app is the autosubsyncapp instance
         super().__init__(parent_app)
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.app_parent = parent_app
         self._next_item_id = 1  # Initialize the ID counter
         self.setColumnCount(1)
