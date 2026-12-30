@@ -1416,6 +1416,29 @@ def run_sync(
                             return SyncResult(
                                 False, None, current_tool, err_msg, None, _elapsed(start)
                             )
+            if current_tool == "alass":
+                if current_os == "Darwin" and (
+                    not exe or not (os.path.isfile(exe) or shutil.which(exe))
+                ):
+                    exe = shutil.which("alass-cli") or exe
+                if (
+                    os.name != "nt"
+                    and exe
+                    and os.path.isfile(exe)
+                    and not os.access(exe, os.X_OK)
+                ):
+                    try:
+                        import stat as _stat
+
+                        os.chmod(
+                            exe,
+                            os.stat(exe).st_mode
+                            | _stat.S_IXUSR
+                            | _stat.S_IXGRP
+                            | _stat.S_IXOTH,
+                        )
+                    except OSError:
+                        pass
             if not exe or not (os.path.isfile(exe) or shutil.which(exe)):
                 msg = str(texts.NO_EXECUTABLE_FOUND).format(
                     tool=current_tool, os=current_os

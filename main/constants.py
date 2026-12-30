@@ -235,6 +235,18 @@ def is_video_extension(path) -> bool:
 # --segment-count=8, --vad=subs_then_webrtc; alass split penalty=7,
 # interval=1, sub-fps-inc=30; autosubsync max shift=20s, parallelism=3;
 # lapse mode=auto, confidence=8, snap=120ms, min-shift=1ms.
+def _get_macos_alass_executable():
+    """Return the bundled macOS alass binary for this CPU arch, or fall back to PATH."""
+    arch = platform.machine().lower()
+    binary_name = (
+        "alass-macos-arm64" if arch in ("arm64", "aarch64") else "alass-macos-amd64"
+    )
+    bundled = get_resource_path("autosubsyncapp.resources.alass-bin", binary_name)
+    if bundled and os.path.isfile(bundled):
+        return bundled
+    return "alass-cli"
+
+
 SYNC_TOOLS = {
     "ffsubsync": {
         "version": get_version_info("ffsubsync"),
@@ -2184,7 +2196,7 @@ SYNC_TOOLS = {
             "Linux": get_resource_path(
                 "autosubsyncapp.resources.alass-bin", "alass-linux64"
             ),
-            "Darwin": "alass-cli",
+            "Darwin": _get_macos_alass_executable(),
         },
         "cmd_structure": ["{reference}", "{subtitle}", "{output}"],
         "options": {

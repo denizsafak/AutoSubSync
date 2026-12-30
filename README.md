@@ -60,12 +60,6 @@ yay -S autosubsync-bin
 >  - Scroll down and click **Open Anyway**.
 >  - If it does not work, download the [source code](https://github.com/denizsafak/AutoSubSync/archive/refs/heads/main.zip) and build it on your computer using build.py.
 
-> [!IMPORTANT]
-> You need to run this command in your terminal to make **alass** work in macOS:
-> ```
-> brew install alass
-> ```
-
 ### PyPI (All Platforms)
 [![PyPi Python Versions](https://img.shields.io/pypi/pyversions/assy)](https://pypi.org/project/assy/)
 

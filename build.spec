@@ -93,12 +93,28 @@ def get_icon_path():
 # Analysis
 # =============================================================================
 
+if IS_WINDOWS:
+    _alass_target = os.path.join(alass_bin, 'alass-cli.exe')
+elif IS_MACOS:
+    _mac_arch = platform.machine().lower()
+    _alass_target = os.path.join(
+        alass_bin,
+        'alass-macos-arm64' if _mac_arch in ('arm64', 'aarch64') else 'alass-macos-amd64',
+    )
+else:
+    _alass_target = os.path.join(alass_bin, 'alass-linux64')
+_alass_entry = (
+    (_alass_target, 'resources/alass-bin')
+    if os.path.isfile(_alass_target)
+    else (alass_bin, 'resources/alass-bin')
+)
+
 a = Analysis(
     ['main/main.py'],
     pathex=[os.path.join(os.getcwd(), 'main')],
     binaries=[
         (ffmpeg_bin, 'resources/ffmpeg-bin'),
-        (alass_bin, 'resources/alass-bin'),
+        _alass_entry,
         (lapse_bin, 'resources/lapse'),
         (autosubsync, 'resources/autosubsync'),
     #    (ffsubsync_bin, 'resources/ffsubsync-bin'),
