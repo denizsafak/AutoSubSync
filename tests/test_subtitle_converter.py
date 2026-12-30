@@ -80,6 +80,31 @@ Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Next line
         self.assertIn("00:00:01,000 --> 00:00:03,000\n<i>Italic</i> start and <b>bold</b>\n\n", srt_content)
         self.assertNotIn("translator note", srt_content)
 
+    def test_convert_ass_escapes_and_trailing_section(self):
+        ass_content = """[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,First\\hpart\\nsecond part
+Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Last line
+
+[Aegisub Project Garbage]
+Audio File: episode.mkv
+Video File: episode.mkv
+"""
+        ass_file = os.path.join(self.temp_dir, "escapes.ass")
+        with open(ass_file, "w", encoding="utf-8") as f:
+            f.write(ass_content)
+
+        out_srt = os.path.join(self.temp_dir, "escapes.srt")
+        convert_ass_to_srt(ass_file, out_srt)
+        with open(out_srt, "r", encoding="utf-8") as f:
+            srt_content = f.read()
+
+        self.assertEqual(
+            srt_content,
+            "1\n00:00:01,000 --> 00:00:03,000\nFirst part\nsecond part\n\n"
+            "2\n00:00:05,000 --> 00:00:06,000\nLast line\n\n",
+        )
+
     def test_convert_microdvd_frames(self):
         sub_file = os.path.join(self.temp_dir, "frames.sub")
         with open(sub_file, "w", encoding="utf-8") as f:
