@@ -1,0 +1,80 @@
+name: Build macOS alass Binaries
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-alass:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: arm64
+            deployment_target: "11.0"
+          - os: macos-15-intel
+            arch: amd64
+            deployment_target: "10.15"
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Download and verify kaegi/alass v2.0.0 source
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/kaegi/alass/archive/refs/tags/v2.0.0.tar.gz -o alass-v2.0.0.tar.gz
+          echo "ce88f92c7a427b623edcabb1b64e80be70cca2777f3da4b96702820a6cdf1e26  alass-v2.0.0.tar.gz" | shasum -a 256 -c -
+          tar -xzf alass-v2.0.0.tar.gz
+
+      - name: Build alass-cli (${{ matrix.arch }})
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
+        run: |
+          set -euo pipefail
+          cd alass-2.0.0
+          rustc --version
+          cargo --version
+          cargo build --release --locked --manifest-path alass-cli/Cargo.toml
+
+          out="alass-macos-${{ matrix.arch }}"
+          cp target/release/alass-cli "../${out}"
+          chmod +x "../${out}"
+          strip -x "../${out}"
+          codesign --force --sign - "../${out}"
+
+      - name: Verify architecture, linkage, signature, and functionality
+        run: |
+          set -euo pipefail
+          bin="./alass-macos-${{ matrix.arch }}"
+          ls -lh "$bin"
+          file "$bin"
+          otool -L "$bin"
+          # Ensure no Homebrew/local dynamic library dependencies leaked in
+          if otool -L "$bin" | grep -E '/opt/homebrew|/usr/local'; then
+            echo "Unexpected non-system dylib dependency!" >&2
+            exit 1
+          fi
+          otool -l "$bin" | grep -A 3 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' || true
+          codesign --verify --verbose "$bin"
+          "$bin" --version
+
+          # Functional SRT shift test
+          cat > ref.srt <<'EOF'
+          1
+          00:00:00,000 --> 00:00:01,000
+          This is the first subtitle.
+          EOF
+          cat > inc.srt <<'EOF'
+          1
+          00:00:01,000 --> 00:00:02,000
+          This is the first subtitle.
+          EOF
+          "$bin" ref.srt inc.srt out.srt
+          grep -q "00:00:00,000 --> 00:00:01,000" out.srt
+          echo "Functional test passed!"
+
+      - name: Upload alass binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: alass-macos-${{ matrix.arch }}
+          path: alass-macos-${{ matrix.arch }}
