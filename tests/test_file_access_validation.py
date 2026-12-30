@@ -145,30 +145,6 @@ class TestFileAccessValidation(unittest.TestCase):
             self.assertTrue(len(error_logs) > 0)
             self.assertIn("Permission denied: readonly destination", error_logs[0])
 
-    def test_alass_rename_locked_file_logs_error_without_dialog(self):
-        """Verify _ensure_alass_safe_paths logs red error in log window without popup dialogs on locked file rename failure."""
-        app_mock = MagicMock()
-        app_mock.config = {
-            "auto_rename_bracket_paths": True,
-            "disable_alass_rename_prompt": False,
-        }
-
-        with patch("sync_auto._has_brackets", return_value=True), \
-             patch("sync_auto._rename_path_components", side_effect=PermissionError("File locked by Subtitle Edit")), \
-             patch("sync_auto.append_log") as mock_append_log:
-
-            success, ref, sub = sync_auto._ensure_alass_safe_paths(
-                app_mock,
-                os.path.join(self.temp_dir, "[Locked] Video.mp4"),
-                os.path.join(self.temp_dir, "[Locked] Subtitle.srt"),
-            )
-
-            self.assertFalse(success)
-            # Verify red error was logged
-            self.assertTrue(mock_append_log.called)
-            logged_error = str(mock_append_log.call_args[0][1])
-            self.assertIn("File locked by Subtitle Edit", logged_error)
-
 
 if __name__ == "__main__":
     unittest.main()

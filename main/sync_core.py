@@ -301,23 +301,31 @@ class SyncCallbacks:
         return bool(self.is_cancelled() if self.is_cancelled else False)
 
 
+_ALASS_PROGRESS_BAR_RE = re.compile(
+    r"^(\s*\d+\s*/\s*\d+\s+)(\[[=>\- ]+\])(\s*(\d{1,3}(?:\.\d+)?)\s*%.*)$"
+)
+
+
 def shorten_progress_bar(line: str) -> str:
     """Compress an alass-style progress bar line down to 25-char width."""
-    start = line.find("[")
-    end = line.find("]", start)
-    if start != -1 and end != -1:
-        try:
-            percent = float(line[line.find(" ", end) + 1 : line.find("%", end)])
-        except (ValueError, IndexError):
-            return line
-        width, filled = 25, int(25 * percent / 100)
-        new_bar = (
-            "[" + "=" * (filled - 1) + ">" + "-" * (width - filled) + "]"
-            if filled < width
-            else "[" + "=" * width + "]"
-        )
-        return line[:start] + new_bar + line[end + 1 :]
-    return line
+    match = _ALASS_PROGRESS_BAR_RE.match(line)
+    if not match:
+        return line
+    try:
+        percent = float(match.group(4))
+    except ValueError:
+        return line
+    if not (0.0 <= percent <= 100.0):
+        return line
+    width = 25
+    filled = max(0, min(width, int(width * percent / 100)))
+    if filled <= 0:
+        new_bar = "[" + "-" * width + "]"
+    elif filled >= width:
+        new_bar = "[" + "=" * width + "]"
+    else:
+        new_bar = "[" + "=" * (filled - 1) + ">" + "-" * (width - filled) + "]"
+    return f"{match.group(1)}{new_bar}{match.group(3)}"
 
 
 _LAPSE_PROGRESS_PREFIX_RE = re.compile(
@@ -344,7 +352,17 @@ def _extract_progress_percent(cleaned_lines: list, sync_tool: str) -> Optional[f
     warning messages (e.g. ``differ by 42%``) for progress bar updates.
     """
     if sync_tool == "alass":
-        pattern = re.compile(r"\]\s*(\d{1,3}(?:\.\d+)?)\s*%")
+        for line in reversed(cleaned_lines):
+            match = _ALASS_PROGRESS_BAR_RE.match(line)
+            if not match:
+                continue
+            try:
+                val = float(match.group(4))
+            except ValueError:
+                continue
+            if 0.0 <= val <= 100.0:
+                return val
+        return None
     elif sync_tool == "ffsubsync":
         pattern = re.compile(
             r"(?:^|\|)\s*(\d{1,3}(?:\.\d+)?)\s*%\|"

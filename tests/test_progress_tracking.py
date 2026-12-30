@@ -23,6 +23,83 @@ class TestProgressPercentExtraction(unittest.TestCase):
         )
         self.assertEqual(pct, 50.0)
 
+    def test_alass_progress_bar_handles_bracketed_percent_filenames_and_bounds(self):
+        # Bracketed paths containing '%' or progress-like tokens must never be altered or parsed as %
+        tricky_lines = [
+            "synchronizing '/tmp/[Subtitles] [Anime]/[Fansub] 100% Real/[Dragon] Ball Kai 001 [1080p].ass' to reference file '/tmp/[Movies]/Ep 01.mkv'...",
+            "extracting audio from reference file '/tmp/[Group] 100% [====] 50% Ep [01].mkv'...",
+            "error: parsing subtitle file '[Group] 75% [broken].srt' failed",
+            "6 / 6 [====] 150.00 % 10.00/s 0s",
+        ]
+        for line in tricky_lines:
+            with self.subTest(line=line):
+                cleaned, pct = sync_core.process_output(line, "alass")
+                self.assertEqual(cleaned, line)
+                self.assertIsNone(pct)
+
+        # Valid alass progress bars compress to exact 25-character inner width across all bounds
+        cases = [
+            ("0 / 6 [--------------------------------------------------] 0.00 % 0.00/s 0s", 0.0, "[" + "-" * 25 + "]"),
+            ("1 / 100 [>-------------------------------------------------] 1.00 % 10.00/s 0s", 1.0, "[" + "-" * 25 + "]"),
+            ("3 / 6 [========================>-------------------------] 50.00 % 900.00/s 0s", 50.0, "[" + "=" * 11 + ">" + "-" * 13 + "]"),
+            ("6 / 6 [==================================================] 100.00 % 900.00/s 0s", 100.0, "[" + "=" * 25 + "]"),
+        ]
+        for raw, expected_pct, expected_bar in cases:
+            with self.subTest(pct=expected_pct):
+                cleaned, pct = sync_core.process_output(raw, "alass")
+                self.assertEqual(pct, expected_pct)
+                self.assertIn(expected_bar, cleaned)
+
+    def test_alass_syncs_bracketed_paths_without_renaming(self):
+        import platform
+        import shutil
+        import tempfile
+        import constants
+
+        if platform.system() != "Linux":
+            self.skipTest("Bundled alass-linux64 end-to-end test runs on Linux")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ref_dir = os.path.join(tmp, "[Folder] [Ref]")
+            sub_dir = os.path.join(tmp, "[Subtitles] 100% Real")
+            out_dir = os.path.join(tmp, "[Output]")
+            os.makedirs(ref_dir)
+            os.makedirs(sub_dir)
+            os.makedirs(out_dir)
+
+            ref_srt = os.path.join(ref_dir, "[Group] Ep 01 [1080p].srt")
+            in_srt = os.path.join(sub_dir, "[Group] Ep 01 [1080p].srt")
+            out_srt = os.path.join(out_dir, "[Synced] Ep 01 [1080p].srt")
+
+            with open(ref_srt, "w", encoding="utf-8") as f:
+                f.write("1\n00:00:01,000 --> 00:00:03,000\nHello world\n")
+            with open(in_srt, "w", encoding="utf-8") as f:
+                f.write("1\n00:00:04,000 --> 00:00:06,000\nHello world\n")
+
+            seen_lines = []
+            cb = sync_core.SyncCallbacks(
+                on_subprocess_line=lambda line, _ow: seen_lines.append(line)
+            )
+            res = sync_core.run_sync(
+                ref_srt,
+                in_srt,
+                tool="alass",
+                output=out_srt,
+                config=dict(constants.DEFAULT_OPTIONS),
+                callbacks=cb,
+            )
+            self.assertTrue(res.ok, res.message)
+            self.assertTrue(os.path.isfile(ref_srt))
+            self.assertTrue(os.path.isfile(in_srt))
+            self.assertTrue(os.path.isfile(out_srt))
+            # Original bracketed filename in log must stay intact (not corrupted into a progress bar)
+            self.assertTrue(
+                any("[Subtitles] 100% Real" in line for line in seen_lines),
+                seen_lines,
+            )
+            with open(out_srt, encoding="utf-8") as f:
+                self.assertIn("00:00:01,000 --> 00:00:03,000", f.read())
+
         # ffsubsync must ignore filenames containing '100%' and match tqdm / PGS scanner
         _, pct = sync_core.process_output(
             "INFO extracting speech segments from reference '/movies/100% Pure.mkv'...",
