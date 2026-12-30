@@ -149,6 +149,7 @@ DEFAULT_OPTIONS = {
     "keep_extracted_subtitles": False,
     "sync_extracted_tracks_against_audio": True,
     "keep_converted_subtitles": False,
+    "dual_ass": False,
     "keep_converted_audio_files": False,
     "output_subtitle_encoding": "utf_8_sig",
     "add_ms_prefix_to_filename": True,

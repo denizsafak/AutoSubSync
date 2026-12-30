@@ -1328,6 +1328,14 @@ class autosubsyncapp(QWidget):
         )
         self.settings_menu.addAction(self.keep_converted_subtitles_action)
 
+        self.dual_ass_action = QAction(texts.DUAL_ASS, self)
+        self.dual_ass_action.setCheckable(True)
+        self.dual_ass_action.setChecked(self.config["dual_ass"])
+        self.dual_ass_action.triggered.connect(
+            lambda checked: update_config(self, "dual_ass", checked)
+        )
+        self.settings_menu.addAction(self.dual_ass_action)
+
         self.keep_converted_audio_files_action = QAction(
             texts.KEEP_CONVERTED_AUDIO_FILES, self
         )
