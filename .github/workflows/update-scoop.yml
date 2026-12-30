@@ -1,0 +1,61 @@
+name: Update Scoop Manifest
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-scoop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Update Scoop manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          tag="${RELEASE_TAG}"
+          if [ -z "$tag" ]; then
+            tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')
+          fi
+          test -n "$tag"
+          version="${tag#v}"
+
+          asset_name="AutoSubSync-windows-amd64.zip"
+          asset_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${asset_name}"
+
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" \
+            --jq "first(.assets[] | select(.name == \"${asset_name}\") | .digest // empty)" \
+            | sed 's/^sha256://')
+
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{64}$'; then
+            curl -fsSL "$asset_url" -o "/tmp/${asset_name}"
+            sha=$(sha256sum "/tmp/${asset_name}" | awk '{print $1}')
+            rm -f "/tmp/${asset_name}"
+          fi
+
+          jq --indent 4 --arg v "$version" --arg u "$asset_url" --arg h "$sha" '
+            .version = $v
+            | .architecture["64bit"].url = $u
+            | .architecture["64bit"].hash = $h
+          ' bucket/autosubsync.json > bucket/autosubsync.json.tmp
+          mv bucket/autosubsync.json.tmp bucket/autosubsync.json
+
+          if git diff --quiet bucket/autosubsync.json; then
+            echo "Scoop manifest is already up to date (v${version})."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bucket/autosubsync.json
+          git commit -m "chore(scoop): update manifest to v${version}"
+          git push

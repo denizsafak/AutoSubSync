@@ -21,17 +21,11 @@ AutoSubSync is a user-friendly tool that automatically synchronizes your subtitl
 2. Extract the ZIP file.
 3. Double-click `AutoSubSync.exe` to run.
 
-#### Scoop (Windows x64)
-
-If you use [Scoop](https://scoop.sh), add this repository as a bucket once and install the [AutoSubSync manifest](bucket/autosubsync.json):
-
+Or install with [Scoop](https://scoop.sh):
 ```powershell
 scoop bucket add autosubsync https://github.com/denizsafak/AutoSubSync.git
 scoop install autosubsync/autosubsync
 ```
-
-Launch AutoSubSync from the Start menu or run `autosubsync`. Use `scoop update autosubsync` after the bucket publishes a newer manifest.
-Leave **Portable mode** off for this installation. Scoop replaces the application directory on update, while the default user settings live outside it.
 
 ### Linux
 1. Download the latest [AutoSubSync-linux-amd64.AppImage](https://github.com/denizsafak/AutoSubSync/releases/latest/download/AutoSubSync-linux-amd64.AppImage).
