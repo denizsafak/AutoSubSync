@@ -165,8 +165,8 @@ DEFAULT_OPTIONS = {
 
 # ffmpeg and ffprobe paths
 _exe_suffix = ".exe" if platform.system() == "Windows" else ""
-_ffmpeg_res = get_resource_path("resources.ffmpeg-bin", f"ffmpeg{_exe_suffix}")
-_ffprobe_res = get_resource_path("resources.ffmpeg-bin", f"ffprobe{_exe_suffix}")
+_ffmpeg_res = get_resource_path("autosubsyncapp.resources.ffmpeg-bin", f"ffmpeg{_exe_suffix}")
+_ffprobe_res = get_resource_path("autosubsyncapp.resources.ffmpeg-bin", f"ffprobe{_exe_suffix}")
 
 # Check if bundled executables exist
 if (
@@ -233,6 +233,16 @@ def is_video_extension(path) -> bool:
 # --segment-count=8, --vad=subs_then_webrtc; alass split penalty=7,
 # interval=1, sub-fps-inc=30; autosubsync max shift=20s, parallelism=3;
 # lapse mode=auto, confidence=8, snap=120ms, min-shift=1ms.
+def _get_linux_alass_executable():
+    """Return the bundled Linux x86_64 alass binary, or fall back to PATH on other arches (e.g. ARM64)."""
+    arch = platform.machine().lower()
+    if arch in ("x86_64", "amd64", "x64"):
+        bundled = get_resource_path("autosubsyncapp.resources.alass-bin", "alass-linux64")
+        if bundled and os.path.isfile(bundled):
+            return bundled
+    return "alass-cli"
+
+
 def _get_macos_alass_executable():
     """Return the bundled macOS alass binary for this CPU arch, or fall back to PATH."""
     arch = platform.machine().lower()
@@ -2191,9 +2201,7 @@ SYNC_TOOLS = {
             "Windows": get_resource_path(
                 "autosubsyncapp.resources.alass-bin", "alass-cli.exe"
             ),
-            "Linux": get_resource_path(
-                "autosubsyncapp.resources.alass-bin", "alass-linux64"
-            ),
+            "Linux": _get_linux_alass_executable(),
             "Darwin": _get_macos_alass_executable(),
         },
         "cmd_structure": ["{reference}", "{subtitle}", "{output}"],

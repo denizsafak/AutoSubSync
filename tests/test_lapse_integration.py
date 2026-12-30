@@ -709,7 +709,12 @@ class TestLapseIntegration(unittest.TestCase):
         attach_pairing(autosubsyncapp)
         attach_multiple(autosubsyncapp)
 
-        with patch("gui.check_for_updates_startup"), patch("gui.check_for_lapse_updates_startup"):
+        with patch("gui.load_config", return_value=dict(DEFAULT_OPTIONS)), \
+             patch("gui.save_config"), \
+             patch("utils.save_config"), \
+             patch("gui.QTimer.singleShot", side_effect=lambda ms, cb: None), \
+             patch("gui.check_for_updates_startup"), \
+             patch("gui.check_for_lapse_updates_startup"):
             w = autosubsyncapp()
             self.assertTrue(hasattr(w, "btn_other_options"))
             self.assertIsInstance(w.btn_other_options, QPushButton)
@@ -1052,7 +1057,12 @@ class TestLapseIntegration(unittest.TestCase):
         attach_pairing(autosubsyncapp)
         attach_multiple(autosubsyncapp)
 
-        with patch("gui.check_for_updates_startup"), patch("gui.check_for_lapse_updates_startup"), patch("utils.save_config"):
+        with patch("gui.load_config", return_value=dict(DEFAULT_OPTIONS)), \
+             patch("gui.save_config"), \
+             patch("utils.save_config"), \
+             patch("gui.QTimer.singleShot", side_effect=lambda ms, cb: None), \
+             patch("gui.check_for_updates_startup"), \
+             patch("gui.check_for_lapse_updates_startup"):
             w = autosubsyncapp()
 
             # Test 1: User cancels confirmation -> settings should NOT change
@@ -1164,7 +1174,12 @@ class TestLapseIntegration(unittest.TestCase):
         attach_pairing(autosubsyncapp)
         attach_multiple(autosubsyncapp)
 
-        with patch("gui.check_for_updates_startup"), patch("gui.check_for_lapse_updates_startup"):
+        with patch("gui.load_config", return_value=dict(DEFAULT_OPTIONS)), \
+             patch("gui.save_config"), \
+             patch("utils.save_config"), \
+             patch("gui.QTimer.singleShot", side_effect=lambda ms, cb: None), \
+             patch("gui.check_for_updates_startup"), \
+             patch("gui.check_for_lapse_updates_startup"):
             w = autosubsyncapp()
             w.config["sync_tool"] = "lapse"
 

@@ -238,6 +238,128 @@ class TestConfigPersistence(unittest.TestCase):
         self.assertEqual(DEFAULT_OPTIONS["alass_split_penalty"], 7)
         self.assertEqual(DEFAULT_OPTIONS["lapse_mode"], "auto")
 
+    def test_atomic_write_config_retries_transient_permission_error(self):
+        real_replace = os.replace
+        calls = {"count": 0}
+
+        def flaky_replace(src, dst):
+            calls["count"] += 1
+            if calls["count"] < 3:
+                raise PermissionError("locked by antivirus")
+            return real_replace(src, dst)
+
+        with (
+            patch("utils.get_user_config_path", return_value=self.config_file),
+            patch("utils.os.replace", side_effect=flaky_replace),
+            patch("utils.time.sleep"),
+        ):
+            utils.save_config({"automatic_save_location": "save_to_desktop"})
+
+        self.assertEqual(calls["count"], 3)
+        utils._config_cache = None
+        with patch("utils.get_user_config_path", return_value=self.config_file):
+            loaded = utils.load_config()
+        self.assertEqual(loaded["automatic_save_location"], "save_to_desktop")
+
+    def test_lapse_skip_version_survives_subsequent_update_config(self):
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+
+        _app = QApplication.instance() or QApplication(["-platform", "offscreen"])
+        parent = MagicMock()
+        parent.config = dict(DEFAULT_OPTIONS)
+        parent.config["automatic_save_location"] = "save_to_desktop"
+
+        with patch("utils.get_user_config_path", return_value=self.config_file):
+            utils.save_config(parent.config)
+
+            class FakeMsgBox:
+                def __init__(self, _parent):
+                    self._buttons = []
+
+                def setIcon(self, *_a):
+                    pass
+
+                def setWindowTitle(self, *_a):
+                    pass
+
+                def setText(self, *_a):
+                    pass
+
+                def setInformativeText(self, *_a):
+                    pass
+
+                def addButton(self, *args):
+                    btn = object()
+                    self._buttons.append(btn)
+                    return btn
+
+                def setDefaultButton(self, *_a):
+                    pass
+
+                def setEscapeButton(self, *_a):
+                    pass
+
+                def exec(self):
+                    return 0
+
+                def clickedButton(self):
+                    return self._buttons[2]  # skip_button
+
+            with patch.object(QMessageBox, "__new__", side_effect=lambda cls, p=None: FakeMsgBox(p)):
+                utils._show_lapse_update_dialog(parent, "9.9.9", "2.6.0")
+
+            # Now simulate another setting change via update_config(parent, ...)
+            utils.update_config(parent, "add_tool_prefix", True)
+
+            utils._config_cache = None
+            reloaded = utils.load_config()
+            self.assertEqual(reloaded["lapse_skip_version"], "9.9.9")
+            self.assertEqual(reloaded["automatic_save_location"], "save_to_desktop")
+            self.assertTrue(reloaded["add_tool_prefix"])
+
+    def test_gui_save_to_desktop_persists_across_restart(self):
+        from PyQt6.QtWidgets import QApplication
+        from gui import autosubsyncapp
+        from gui_automatic_tab import attach_functions_to_autosubsyncapp as attach_auto
+        from gui_manual_tab import attach_functions_to_autosubsyncapp as attach_manual
+        from gui_batch_mode import attach_functions_to_autosubsyncapp as attach_batch
+        from gui_auto_pairing import attach_functions_to_autosubsyncapp as attach_pairing
+        from gui_multiple_subs import attach_functions_to_autosubsyncapp as attach_multiple
+
+        _app = QApplication.instance() or QApplication(["-platform", "offscreen"])
+        attach_auto(autosubsyncapp)
+        attach_manual(autosubsyncapp)
+        attach_batch(autosubsyncapp)
+        attach_pairing(autosubsyncapp)
+        attach_multiple(autosubsyncapp)
+
+        with (
+            patch("utils.get_user_config_path", return_value=self.config_file),
+            patch("gui.QTimer.singleShot", side_effect=lambda ms, cb: None),
+            patch("gui.check_for_updates_startup"),
+            patch("gui.check_for_lapse_updates_startup"),
+        ):
+            utils._config_cache = None
+            w1 = autosubsyncapp()
+            try:
+                idx = w1.save_combo.findData("save_to_desktop")
+                self.assertGreaterEqual(idx, 0)
+                w1.save_combo.setCurrentIndex(idx)
+                self.assertEqual(w1.config["automatic_save_location"], "save_to_desktop")
+            finally:
+                w1.close()
+                w1.deleteLater()
+
+            # Simulate a cold restart with cleared cache
+            utils._config_cache = None
+            w2 = autosubsyncapp()
+            try:
+                self.assertEqual(w2.config["automatic_save_location"], "save_to_desktop")
+                self.assertEqual(w2.save_combo.currentData(), "save_to_desktop")
+            finally:
+                w2.close()
+                w2.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

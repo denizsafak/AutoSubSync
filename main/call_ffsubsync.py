@@ -30,10 +30,10 @@ def _get_silero_vad_model_path():
 
     try:
         from resources import lapse_download
-        downloaded = lapse_download.download()
-        candidate = os.path.join(os.path.dirname(downloaded), "silero_vad.onnx")
-        if os.path.isfile(candidate):
-            return candidate
+
+        silero_path = lapse_download.ensure_silero_vad()
+        if silero_path and os.path.isfile(silero_path):
+            return silero_path
     except Exception:
         pass
 

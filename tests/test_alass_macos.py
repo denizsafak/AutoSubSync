@@ -79,6 +79,89 @@ class TestMacOSBundledAlass(unittest.TestCase):
             self.assertTrue(os.access(fake_alass, os.X_OK))
             self.assertTrue(os.stat(fake_alass).st_mode & stat.S_IXUSR)
 
+    def test_linux_alass_executable_selects_bundled_on_x64_and_path_on_arm64(self):
+        with patch.object(constants.platform, "machine", return_value="x86_64"):
+            exe = constants._get_linux_alass_executable()
+            self.assertTrue(exe.endswith("alass-linux64"))
+            self.assertTrue(os.path.isfile(exe))
+
+        with patch.object(constants.platform, "machine", return_value="aarch64"):
+            self.assertEqual(constants._get_linux_alass_executable(), "alass-cli")
+
+    def test_create_process_sets_alass_ffmpeg_and_ffprobe_env(self):
+        import utils
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_ff = os.path.join(tmp, "ffmpeg")
+            fake_fp = os.path.join(tmp, "ffprobe")
+            for p in (fake_ff, fake_fp):
+                with open(p, "wb") as f:
+                    f.write(b"bin")
+
+            captured = {}
+
+            def fake_popen(cmd, **kwargs):
+                captured["env"] = kwargs.get("env", {})
+                return object()
+
+            with (
+                patch.object(constants, "FFMPEG_EXECUTABLE", fake_ff),
+                patch.object(constants, "FFPROBE_EXECUTABLE", fake_fp),
+                patch.dict(os.environ, {}, clear=False),
+                patch.object(utils.subprocess, "Popen", side_effect=fake_popen),
+            ):
+                os.environ.pop("ALASS_FFMPEG_PATH", None)
+                os.environ.pop("ALASS_FFPROBE_PATH", None)
+                utils.create_process(["/tmp/alass-macos-arm64", "ref.mkv", "in.srt", "out.srt"])
+
+            self.assertEqual(captured["env"].get("ALASS_FFMPEG_PATH"), fake_ff)
+            self.assertEqual(captured["env"].get("ALASS_FFPROBE_PATH"), fake_fp)
+
+    def test_get_resource_path_resolves_ffmpeg_when_importlib_fails(self):
+        import importlib.resources
+        import utils
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res_dir = os.path.join(tmp, "resources", "ffmpeg-bin")
+            os.makedirs(res_dir)
+            fake_ff = os.path.join(res_dir, "ffmpeg")
+            with open(fake_ff, "wb") as f:
+                f.write(b"bin")
+            fake_utils_file = os.path.join(tmp, "utils.py")
+
+            with (
+                patch.object(importlib.resources, "path", side_effect=ImportError("frozen")),
+                patch.object(utils, "__file__", fake_utils_file),
+            ):
+                self.assertEqual(
+                    utils.get_resource_path("autosubsyncapp.resources.ffmpeg-bin", "ffmpeg"),
+                    fake_ff,
+                )
+                self.assertEqual(
+                    utils.get_resource_path("resources.ffmpeg-bin", "ffmpeg"),
+                    fake_ff,
+                )
+
+    def test_ffsubsync_silero_reuses_cached_model_without_redownloading(self):
+        import call_ffsubsync
+        from resources import lapse_download
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cached = os.path.join(tmp, "silero_vad.onnx")
+            with open(cached, "wb") as f:
+                f.write(b"onnx")
+
+            with (
+                patch("utils.get_resource_path", return_value=None),
+                patch.object(call_ffsubsync.os.path, "dirname", return_value=os.path.join(tmp, "empty")),
+                patch.object(lapse_download, "get_dist_bin_path", return_value=tmp),
+                patch.object(lapse_download, "download") as mock_dl,
+            ):
+                found = call_ffsubsync._get_silero_vad_model_path()
+
+            self.assertEqual(found, cached)
+            mock_dl.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

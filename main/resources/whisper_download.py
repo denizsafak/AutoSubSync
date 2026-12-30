@@ -23,9 +23,9 @@ _cuda_session_fallback_reason = None
 MODEL_LABELS = {
     "ggml-tiny.bin": "tiny (74 MiB)",
     DEFAULT_MODEL_NAME: "base (141 MiB)",
+    "ggml-base.en.bin": "base.en (141 MiB)",
     "ggml-small.bin": "small (465 MiB)",
     "ggml-small.en.bin": "small.en (465 MiB)",
-    "ggml-small.en-tdrz.bin": "small.en-tdrz (465 MiB)",
 }
 
 
@@ -502,13 +502,7 @@ def download_model(model_name=DEFAULT_MODEL_NAME, log_cb=None, progress_cb=None)
     os.makedirs(model_dir, exist_ok=True)
     dest = os.path.join(model_dir, model_name)
     part = dest + ".part"
-    # The upstream whisper.cpp downloader hosts tinydiarize models separately.
-    repo = (
-        "akashmjn/tinydiarize-whisper.cpp"
-        if model_name == "ggml-small.en-tdrz.bin"
-        else "ggerganov/whisper.cpp"
-    )
-    url = f"https://huggingface.co/{repo}/resolve/main/{model_name}"
+    url = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{model_name}"
     if log_cb:
         log_cb(f"Downloading Whisper model: {MODEL_LABELS.get(model_name, model_name)}...")
 

@@ -59,6 +59,7 @@ def download(bin_name):
         if zip_file_name.endswith(".gz"):
             import gzip
             import shutil
+            import stat
 
             with gzip.open(io.BytesIO(response.content), "rb") as f_in:
                 bin_name = (
@@ -66,8 +67,17 @@ def download(bin_name):
                     if platform.system().lower() == "windows"
                     else bin_name
                 )
-                with open(os.path.join(DIST_BIN_PATH, bin_name), "wb") as f_out:
+                out_path = os.path.join(DIST_BIN_PATH, bin_name)
+                with open(out_path, "wb") as f_out:
                     shutil.copyfileobj(f_in, f_out)
+                if platform.system().lower() != "windows":
+                    os.chmod(
+                        out_path,
+                        os.stat(out_path).st_mode
+                        | stat.S_IXUSR
+                        | stat.S_IXGRP
+                        | stat.S_IXOTH,
+                    )
 
     except Exception as e:
         print(f"Error occurred: {e}")

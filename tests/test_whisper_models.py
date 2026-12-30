@@ -15,7 +15,7 @@ import sync_core
 from constants import DEFAULT_OPTIONS, LANGUAGES, SYNC_TOOLS
 from resources import whisper_download as whisper
 
-TDRZ = "ggml-small.en-tdrz.bin"
+SMALL_EN = "ggml-small.en.bin"
 
 
 class TestWhisperModels(unittest.TestCase):
@@ -29,12 +29,12 @@ class TestWhisperModels(unittest.TestCase):
         whisper.reset_cuda_session_state()
         self.addCleanup(whisper.reset_cuda_session_state)
         self.config = dict(
-            DEFAULT_OPTIONS, lapse_use_whisper=True, lapse_whisper_model=TDRZ
+            DEFAULT_OPTIONS, lapse_use_whisper=True, lapse_whisper_model=SMALL_EN
         )
 
     def test_default_and_unrecognised_settings_use_base(self):
         self.assertEqual(DEFAULT_OPTIONS["lapse_whisper_model"], "ggml-base.bin")
-        for invalid in (None, "", "missing.bin", "subdir/file.bin", []):
+        for invalid in (None, "", "missing.bin", "subdir/file.bin", "ggml-small.en-tdrz.bin", []):
             with self.subTest(value=invalid):
                 self.assertEqual(
                     whisper.selected_model({"lapse_whisper_model": invalid}),
@@ -46,7 +46,9 @@ class TestWhisperModels(unittest.TestCase):
 
         self.assertNotIn("whisper_model", SYNC_TOOLS["lapse"]["options"])
         options = SYNC_TOOLS["lapse"]["other_options"]["whisper_model"]
-        self.assertIn(TDRZ, options["values"])
+        self.assertIn(SMALL_EN, options["values"])
+        self.assertIn("ggml-base.en.bin", options["values"])
+        self.assertNotIn("ggml-small.en-tdrz.bin", options["values"])
         self.assertEqual(set(options["values"]), set(options["value_labels"]))
         use_whisper = SYNC_TOOLS["lapse"]["options"]["use_whisper"]
         for locale in LANGUAGES.values():
@@ -68,10 +70,7 @@ class TestWhisperModels(unittest.TestCase):
         response.iter_content.return_value = [b"mo", b"del"]
         get.return_value = response
 
-        for name, repo in [
-            (TDRZ, "akashmjn/tinydiarize-whisper.cpp"),
-            ("ggml-tiny.bin", "ggerganov/whisper.cpp"),
-        ]:
+        for name in (SMALL_EN, "ggml-base.en.bin", "ggml-tiny.bin"):
             with self.subTest(name=name):
                 get.reset_mock()
                 self.assertTrue(whisper.needs_download(name))
@@ -83,7 +82,7 @@ class TestWhisperModels(unittest.TestCase):
                 self.assertEqual(whisper.ensure_whisper()[1], str(old))
                 self.assertEqual(old.read_bytes(), b"base")
                 get.assert_called_once_with(
-                    f"https://huggingface.co/{repo}/resolve/main/{name}",
+                    f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{name}",
                     stream=True,
                     timeout=60,
                 )
@@ -94,12 +93,12 @@ class TestWhisperModels(unittest.TestCase):
         )
 
     def test_command_uses_selected_model_and_respects_overrides(self):
-        for name in ("ggml-base.bin", TDRZ):
+        for name in ("ggml-base.bin", SMALL_EN):
             (self.models / name).write_bytes(b"model")
         command = self.command()
         self.assertEqual(command.count("--whisper"), 1)
         self.assertEqual(
-            command[command.index("--whisper") + 1], str(self.models / TDRZ)
+            command[command.index("--whisper") + 1], str(self.models / SMALL_EN)
         )
         self.assertNotIn("--whisper", self.command("reference.srt"))
         self.config["lapse_use_whisper"] = False
@@ -122,7 +121,7 @@ class TestWhisperModels(unittest.TestCase):
             out.write_bytes(sub.read_bytes())
             return 0
 
-        selected = str(self.models / TDRZ)
+        selected = str(self.models / SMALL_EN)
         with (
             patch("resources.lapse_download.installed", return_value=sys.executable),
             patch.object(
@@ -134,7 +133,7 @@ class TestWhisperModels(unittest.TestCase):
                 str(video), str(sub), tool="lapse", output=str(out), config=self.config
             )
         self.assertTrue(result.ok)
-        self.assertEqual(prepare.call_args.kwargs["model_name"], TDRZ)
+        self.assertEqual(prepare.call_args.kwargs["model_name"], SMALL_EN)
         cmd = execute.call_args.args[0]
         self.assertEqual(cmd[cmd.index("--whisper") + 1], selected)
 
@@ -159,13 +158,13 @@ class TestWhisperModels(unittest.TestCase):
             worker.return_value.prepare_and_run.assert_called_once()
             pairs.return_value = [("ref.SRT", "in.srt"), ("film.mp4", "in.srt")]
             sync_auto.start_sync_process(app)
-            needs.assert_called_once_with(TDRZ)
+            needs.assert_called_once_with(SMALL_EN)
             dialog.assert_called_once()
             app.config["lapse_arguments"] = "--whisper=manual.bin"
             app._whisper_download_in_progress = False
             sync_auto.start_sync_process(app)
             self.assertEqual(worker.return_value.prepare_and_run.call_count, 2)
-            needs.assert_called_once_with(TDRZ)
+            needs.assert_called_once_with(SMALL_EN)
 
     def test_cuda_option_metadata_and_translations(self):
         self.assertFalse(DEFAULT_OPTIONS["lapse_whisper_cuda"])
@@ -335,7 +334,7 @@ class TestWhisperModels(unittest.TestCase):
         cuda_dir.mkdir()
         cuda_cli = str(cuda_dir / whisper.BINARY_NAME)
         cpu_cli = str(self.models / whisper.BINARY_NAME)
-        model_path = str(self.models / TDRZ)
+        model_path = str(self.models / SMALL_EN)
 
         calls = []
 

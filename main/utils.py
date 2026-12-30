@@ -52,6 +52,31 @@ def create_process(cmd, extra_env=None):
         if extra_env:
             env.update(extra_env)
 
+        # If executing alass, point it at our resolved ffmpeg/ffprobe binaries so it
+        # works reliably even when ffmpeg is not installed system-wide.
+        if cmd and ("alass" in os.path.basename(cmd[0]).lower()):
+            try:
+                from constants import FFMPEG_EXECUTABLE, FFPROBE_EXECUTABLE
+
+                if "ALASS_FFMPEG_PATH" not in env:
+                    ff_path = (
+                        FFMPEG_EXECUTABLE
+                        if os.path.isfile(FFMPEG_EXECUTABLE)
+                        else shutil.which(FFMPEG_EXECUTABLE)
+                    )
+                    if ff_path:
+                        env["ALASS_FFMPEG_PATH"] = ff_path
+                if "ALASS_FFPROBE_PATH" not in env:
+                    fp_path = (
+                        FFPROBE_EXECUTABLE
+                        if os.path.isfile(FFPROBE_EXECUTABLE)
+                        else shutil.which(FFPROBE_EXECUTABLE)
+                    )
+                    if fp_path:
+                        env["ALASS_FFPROBE_PATH"] = fp_path
+            except Exception:
+                pass
+
         # If executing lapse, ensure LAPSE_ONNXRUNTIME and LAPSE_VAD_MODEL are provided
         if cmd and ("lapse" in os.path.basename(cmd[0]).lower()):
             exe_dir = os.path.dirname(cmd[0])
@@ -1029,7 +1054,9 @@ def _atomic_write_config(config_path, config_dict):
         logger.error(f"Failed to serialize config to JSON: {e}")
         return False
 
-    tmp_path = os.path.join(config_dir, f"config.json.tmp.{os.getpid()}")
+    tmp_path = os.path.join(
+        config_dir, f"config.json.tmp.{os.getpid()}.{threading.get_ident()}"
+    )
 
     try:
         with open(tmp_path, "w", encoding="utf-8") as f:
@@ -1037,8 +1064,17 @@ def _atomic_write_config(config_path, config_dict):
             f.flush()
             os.fsync(f.fileno())
 
-        os.replace(tmp_path, config_path)
-        return True
+        # On Windows, antivirus/indexers can briefly lock config.json during replace.
+        last_err = None
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, config_path)
+                return True
+            except PermissionError as e:
+                last_err = e
+                if attempt < 4:
+                    time.sleep(0.05)
+        raise last_err
     except Exception as e:
         logger.warning(f"Failed to write config file: {e}")
         if os.path.exists(tmp_path):
@@ -1725,12 +1761,15 @@ def get_resource_path(package, resource):
         pass
 
     # Always try to resolve as a relative path from this file
+    base_dir = os.path.dirname(os.path.abspath(__file__))
     parts = package.split(".")
-    rel_path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), *parts[1:], resource
-    )
+    rel_path = os.path.join(base_dir, *parts[1:], resource)
     if os.path.exists(rel_path):
         return rel_path
+
+    full_rel_path = os.path.join(base_dir, *parts, resource)
+    if os.path.exists(full_rel_path):
+        return full_rel_path
 
     # Fallback to local file system
     try:
@@ -2650,6 +2689,8 @@ def _show_lapse_update_dialog(parent, remote_version, local_version):
     msg_box.setEscapeButton(no_button)
     msg_box.exec()
     if msg_box.clickedButton() is skip_button:
+        if hasattr(parent, "config") and isinstance(parent.config, dict):
+            parent.config["lapse_skip_version"] = remote_version
         config = load_config()
         config["lapse_skip_version"] = remote_version
         save_config(config)

@@ -1435,7 +1435,7 @@ def run_sync(
                                 False, None, current_tool, err_msg, None, _elapsed(start)
                             )
             if current_tool == "alass":
-                if current_os == "Darwin" and (
+                if os.name != "nt" and (
                     not exe or not (os.path.isfile(exe) or shutil.which(exe))
                 ):
                     exe = shutil.which("alass-cli") or exe
@@ -1556,6 +1556,7 @@ def run_sync(
                         log_cb=lambda m: callbacks._log(m, "grey"),
                     )
                     used_cuda_whisper = False
+                    lapse_verdict["name"] = None
                     rc = _run_tool_cmd(cmd, {"LAPSE_WHISPER_CLI": cpu_cli})
                 except Exception as e:
                     logger.error(f"CPU whisper-cli fallback failed: {e}")
@@ -1680,9 +1681,6 @@ def run_sync(
                 False, None, current_tool, "cancelled", rc, _elapsed(start), True
             )
         error_msg = str(texts.ERROR_PREFIX) + " " + str(e)
-        if tool == "alass" and "could not convert string to float" in str(e):
-            if any(c in reference or c in subtitle for c in ["[", "]"]):
-                error_msg += "\n\n" + str(texts.ALASS_BRACKETS_ERROR)
         callbacks._error(error_msg)
         return SyncResult(False, None, current_tool, error_msg, rc, _elapsed(start))
     finally:

@@ -134,7 +134,11 @@ class TestScrollableTabContent(unittest.TestCase):
             self.assertIn(lang_code, texts.ALWAYS_ON_TOP_UNSUPPORTED_WAYLAND._translations)
 
         with patch("gui.load_config", return_value=dict(constants.DEFAULT_OPTIONS)), \
-             patch("gui.save_config"):
+             patch("gui.save_config"), \
+             patch("utils.save_config"), \
+             patch("gui.QTimer.singleShot", side_effect=lambda ms, cb: None), \
+             patch("gui.check_for_updates_startup"), \
+             patch("gui.check_for_lapse_updates_startup"):
             w = self.gui.autosubsyncapp()
             try:
                 self.assertTrue(w.always_on_top_action.isCheckable())
@@ -207,6 +211,10 @@ class TestScrollableTabContent(unittest.TestCase):
         import constants
         with patch("gui.load_config", return_value=dict(constants.DEFAULT_OPTIONS)), \
              patch("gui.save_config"), \
+             patch("utils.save_config"), \
+             patch("gui.QTimer.singleShot", side_effect=lambda ms, cb: None), \
+             patch("gui.check_for_updates_startup"), \
+             patch("gui.check_for_lapse_updates_startup"), \
              patch("gui.QMessageBox.information") as mock_info:
             w = self.gui.autosubsyncapp()
             try:
