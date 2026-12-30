@@ -13,7 +13,22 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 WHISPER_RELEASES_API = "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=10"
 BINARY_NAME = "whisper-cli.exe" if platform.system() == "Windows" else "whisper-cli"
 DEFAULT_MODEL_NAME = "ggml-base.bin"
-MODEL_URL = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{DEFAULT_MODEL_NAME}"
+MODEL_LABELS = {
+    "ggml-tiny.bin": "tiny (74 MiB)",
+    DEFAULT_MODEL_NAME: "base (141 MiB)",
+    "ggml-small.bin": "small (465 MiB)",
+    "ggml-small.en.bin": "small.en (465 MiB)",
+    "ggml-small.en-tdrz.bin": "small.en-tdrz (465 MiB)",
+}
+
+
+def selected_model(config):
+    """Map the stored dropdown value to a known file, including older configs."""
+    name = config.get("lapse_whisper_model")
+    if isinstance(name, str) and name in MODEL_LABELS:
+        return name
+    return DEFAULT_MODEL_NAME
+
 
 def _default_dist_bin_path():
     # A packaged or system-wide PyPI install can be read-only, so downloads fall back to the user's data folder
@@ -288,9 +303,15 @@ def download_model(model_name=DEFAULT_MODEL_NAME, log_cb=None, progress_cb=None)
     os.makedirs(model_dir, exist_ok=True)
     dest = os.path.join(model_dir, model_name)
     part = dest + ".part"
-    url = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{model_name}"
+    # The upstream whisper.cpp downloader hosts tinydiarize models separately.
+    repo = (
+        "akashmjn/tinydiarize-whisper.cpp"
+        if model_name == "ggml-small.en-tdrz.bin"
+        else "ggerganov/whisper.cpp"
+    )
+    url = f"https://huggingface.co/{repo}/resolve/main/{model_name}"
     if log_cb:
-        log_cb(f"Downloading Whisper model ({model_name}, ~142 MB)...")
+        log_cb(f"Downloading Whisper model: {MODEL_LABELS.get(model_name, model_name)}...")
 
     try:
         with requests.get(url, stream=True, timeout=60) as resp:
@@ -336,8 +357,8 @@ def download_model(model_name=DEFAULT_MODEL_NAME, log_cb=None, progress_cb=None)
     return dest
 
 
-def ensure_whisper(log_cb=None, progress_cb=None):
-    """Ensure both whisper-cli and the default ggml model are available.
+def ensure_whisper(log_cb=None, progress_cb=None, *, model_name=DEFAULT_MODEL_NAME):
+    """Ensure both whisper-cli and the selected ggml model are available.
 
     Only called when the user enables the Whisper option for LAPSE.
     Returns (cli_path, model_path).
@@ -347,7 +368,7 @@ def ensure_whisper(log_cb=None, progress_cb=None):
         cli_path = download_cli(log_cb=log_cb, progress_cb=progress_cb)
         if log_cb:
             log_cb(f"whisper-cli ready: {cli_path}")
-    model_path = installed_model()
+    model_path = installed_model(model_name)
     if not model_path:
-        model_path = download_model(log_cb=log_cb, progress_cb=progress_cb)
+        model_path = download_model(model_name, log_cb=log_cb, progress_cb=progress_cb)
     return cli_path, model_path

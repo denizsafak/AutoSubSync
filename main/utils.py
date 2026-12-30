@@ -2774,14 +2774,15 @@ def _perform_lapse_update(parent, remote_version):
 
 
 def ensure_whisper_with_dialog(parent, callback=None):
-    """Ensure whisper-cli and ggml-base.bin are downloaded, showing a modal progress dialog.
+    """Ensure whisper-cli and the selected model are downloaded, showing a modal progress dialog.
 
     Uses a non-closable modal QDialog with percentage progress so canceling a
     sync does not interrupt the Whisper download.
     """
     from resources import whisper_download
 
-    if not whisper_download.needs_download():
+    model = whisper_download.selected_model(getattr(parent, "config", {}))
+    if not whisper_download.needs_download(model):
         if callback:
             callback(True)
         return
@@ -2797,7 +2798,7 @@ def ensure_whisper_with_dialog(parent, callback=None):
     dialog, label, _progress_bar, set_progress = _create_download_dialog(
         parent,
         "Downloading Whisper",
-        "Preparing Whisper speech filter (whisper-cli & ggml-base.bin)...",
+        f"Preparing Whisper speech filter (whisper-cli & {model})...",
     )
     signals = WhisperDownloadSignals(dialog)
     dialog._signals = signals
@@ -2812,7 +2813,7 @@ def ensure_whisper_with_dialog(parent, callback=None):
         if success:
             if hasattr(parent, "log_window") and parent.log_window:
                 parent.log_window.append_message(
-                    "Whisper speech filter ready (whisper-cli & ggml-base.bin).",
+                    f"Whisper speech filter ready (whisper-cli & {model}).",
                     color="green",
                 )
         else:
@@ -2837,6 +2838,7 @@ def ensure_whisper_with_dialog(parent, callback=None):
     def download_thread():
         try:
             whisper_download.ensure_whisper(
+                model_name=model,
                 log_cb=signals.status.emit,
                 progress_cb=signals.progress.emit,
             )

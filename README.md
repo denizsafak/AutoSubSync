@@ -256,6 +256,14 @@ Each sync tool has its own settings on the Automatic tab. Use `Other options` fo
 
 Advanced settings include ffsubsync quality and offset limits, segmented sampling, audio-track selection, strict mode, and maximum duration; ALASS negative timestamps, alignment interval, and subtitle framerate; and LAPSE confidence, snapping, audio-track, and minimum-shift controls.
 
+#### Choosing a Whisper model in LAPSE
+
+In **Automatic → LAPSE**, enable **Use Whisper speech model** and choose a **Whisper model**. The default is still `base`. The size next to each name gives the approximate download size. The `.en` variants are English-only.
+
+The first sync with a media reference downloads whisper-cli and the selected model if needed. Switching back to a cached model reuses its file. A manual `--whisper` argument takes precedence. For a saved configuration, set `lapse_use_whisper` to `true` and `lapse_whisper_model` to the filename, for example `ggml-small.en-tdrz.bin`.
+
+The [whisper.cpp models](https://github.com/ggml-org/whisper.cpp/blob/master/models/README.md) are used here for LAPSE's speech filter. Choosing the [tinydiarize model](https://huggingface.co/akashmjn/tinydiarize-whisper.cpp) does not add speaker labels to subtitles or change whisper-cli's hardware backend.
+
 ---
 
 ### Manual Synchronization
@@ -427,7 +435,7 @@ Run AutoSubSync from a USB drive or any writable folder without leaving files in
 - `config.json`, `processed_items.db`, and `library_folders.db`
 - `logs/` (sync logs) and `cache/lapse/` (LAPSE `.spans` cache)
 - `bin/lapse/<os>-<arch>/` and `bin/whisper/<os>-<arch>/` (downloaded binaries per platform, safe to share one USB drive across Windows, Linux, and macOS)
-- `bin/whisper/ggml-base.bin` (shared Whisper model weights)
+- `bin/whisper/ggml-*.bin` (cached Whisper models shared across platforms)
 
 **Supported releases:** Windows ZIP (`.exe` folder), Linux `AppImage` (next to the `.AppImage`) and `tar.gz`, and writable macOS `.app` bundles (next to `AutoSubSync.app`).
 
