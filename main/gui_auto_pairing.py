@@ -216,6 +216,7 @@ class AutoPairingDialog(QDialog):
     def _create_tree_widget(self):
         """Create and configure a tree widget for file lists."""
         widget = QTreeWidget()
+        widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         widget.setHeaderHidden(False)
         widget.setColumnCount(1)
         widget.setRootIsDecorated(False)

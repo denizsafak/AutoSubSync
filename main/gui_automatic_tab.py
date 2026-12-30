@@ -307,30 +307,28 @@ def setup_auto_sync_tab(self):
     self.sync_options_group.setLayout(self.sync_options_layout)
     controls.addWidget(self.sync_options_group)
 
-    # Position the ?, +, other_options, and restore_defaults buttons in the top right of the group box
+    # Anchor action buttons at the trailing edge, opposite the checkboxes.
     self.btn_tool_info.setParent(self.sync_options_group)
     self.btn_add_args.setParent(self.sync_options_group)
     self.btn_other_options.setParent(self.sync_options_group)
     self.btn_restore_defaults.setParent(self.sync_options_group)
 
     def _move_buttons(event=None):
-        # Order: [Show tool info (?)] [Additional arguments (+)] [Restore to defaults] [Other options (tune)]
-        if not self.btn_other_options.isHidden():
-            x_other = self.sync_options_group.width() - self.btn_other_options.width() - 10
-            x_restore = x_other - self.btn_restore_defaults.width() - 5
-            self.btn_other_options.move(x_other, 30)
-            self.btn_other_options.raise_()
-        else:
-            x_restore = self.sync_options_group.width() - self.btn_restore_defaults.width() - 10
-
-        x_add = x_restore - self.btn_add_args.width() - 5
-        x_info = x_add - self.btn_tool_info.width() - 5
-        self.btn_restore_defaults.move(x_restore, 30)
-        self.btn_add_args.move(x_add, 30)
-        self.btn_tool_info.move(x_info, 30)
-        self.btn_restore_defaults.raise_()
-        self.btn_add_args.raise_()
-        self.btn_tool_info.raise_()
+        inset = 10
+        for button in (
+            self.btn_other_options,
+            self.btn_restore_defaults,
+            self.btn_add_args,
+            self.btn_tool_info,
+        ):
+            if button is self.btn_other_options and button.isHidden():
+                continue
+            x = inset
+            if not self.sync_options_group.isRightToLeft():
+                x = self.sync_options_group.width() - button.width() - inset
+            button.move(x, 30)
+            button.raise_()
+            inset += button.width() + 5
 
     self.sync_options_group.resizeEvent = _move_buttons
     self._move_sync_options_buttons = _move_buttons
@@ -494,6 +492,7 @@ def show_add_arguments_dialog(self):
     layout.addWidget(prompt_label)
 
     line_edit = QLineEdit(current_args)
+    line_edit.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
     line_edit.setFixedHeight(32)
     layout.addWidget(line_edit)
 
