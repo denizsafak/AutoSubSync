@@ -195,6 +195,7 @@ class MultipleSubsDialog(QDialog):
 
     def _create_tree_widget(self):
         widget = QTreeWidget()
+        widget.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         widget.setHeaderHidden(False)
         widget.setColumnCount(1)
         widget.setRootIsDecorated(False)

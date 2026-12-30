@@ -1,5 +1,4 @@
 import sys
-import platform
 import runpy, os, threading
 import logging
 from multiprocessing import freeze_support
@@ -8,20 +7,6 @@ try:
     from . import compat  # Installed package: relative import
 except ImportError:
     import compat  # Direct script execution: bare import
-
-# Monkey-patch subprocess.Popen to always use CREATE_NO_WINDOW on Windows
-import subprocess
-
-if platform.system() == "Windows":
-    _orig_popen = subprocess.Popen
-
-    def _patched_popen(*args, **kwargs):
-        flags = kwargs.get("creationflags", 0)
-        flags |= getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        kwargs["creationflags"] = flags
-        return _orig_popen(*args, **kwargs)
-
-    subprocess.Popen = _patched_popen
 
 logging.basicConfig(level=logging.ERROR)
 logger = logging.getLogger(__name__)
@@ -44,6 +29,7 @@ def _redirect_fd(fd, target_stream):
     return orig_fd, t
 
 
+@compat.windowless_subprocesses()
 def cli_entry(args=None):
     """Run the bundled autosubsync CLI and return its process exit code.
 

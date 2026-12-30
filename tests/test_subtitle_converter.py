@@ -80,6 +80,31 @@ Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Next line
         self.assertIn("00:00:01,000 --> 00:00:03,000\n<i>Italic</i> start and <b>bold</b>\n\n", srt_content)
         self.assertNotIn("translator note", srt_content)
 
+    def test_convert_ass_escapes_and_trailing_section(self):
+        ass_content = """[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,First\\hpart\\nsecond part
+Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Last line
+
+[Aegisub Project Garbage]
+Audio File: episode.mkv
+Video File: episode.mkv
+"""
+        ass_file = os.path.join(self.temp_dir, "escapes.ass")
+        with open(ass_file, "w", encoding="utf-8") as f:
+            f.write(ass_content)
+
+        out_srt = os.path.join(self.temp_dir, "escapes.srt")
+        convert_ass_to_srt(ass_file, out_srt)
+        with open(out_srt, "r", encoding="utf-8") as f:
+            srt_content = f.read()
+
+        self.assertEqual(
+            srt_content,
+            "1\n00:00:01,000 --> 00:00:03,000\nFirst part\nsecond part\n\n"
+            "2\n00:00:05,000 --> 00:00:06,000\nLast line\n\n",
+        )
+
     def test_convert_microdvd_frames(self):
         sub_file = os.path.join(self.temp_dir, "frames.sub")
         with open(sub_file, "w", encoding="utf-8") as f:
@@ -153,6 +178,24 @@ Second VTT line
             srt_content = f.read()
         self.assertIn("00:00:01,000 --> 00:00:04,000\nHello", srt_content)
         self.assertIn("01:02:03,000 --> 01:02:05,000\nLate", srt_content)
+
+    def test_convert_vtt_decodes_references_and_drops_tag_classes(self):
+        vtt_file = os.path.join(self.temp_dir, "references.vtt")
+        with open(vtt_file, "w", encoding="utf-8") as f:
+            f.write(
+                "WEBVTT\n\n00:01.000 --> 00:03.000\n"
+                "Q&amp;A with <i.loud>AT&amp;T</i>\n<b>I</b> &lt;3 you&nbsp;too &amp;lt;\n"
+            )
+
+        converted, messages = convert_to_srt(vtt_file, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            srt_content = f.read()
+        self.assertEqual(
+            srt_content,
+            "1\n00:00:01,000 --> 00:00:03,000\n"
+            "Q&A with <i>AT&T</i>\n<b>I</b> <3 you\u00a0too &lt;\n\n",
+        )
 
     def test_convert_vtt_with_tabs_and_spaces(self):
         source = os.path.join(self.temp_dir, "mixed.vtt")
@@ -248,7 +291,27 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Wrapper test
         self.assertIn("00:59:59,900 --> 01:00:00,150", content)
         self.assertIn("01:00:00,000 --> 01:00:02,500", content)
         self.assertIn("01:05:00,000 --> 01:05:01,000", content)
-        self.assertIn("01:05:02,4 --> 01:05:04,25", content)
+        self.assertIn("01:05:02,400 --> 01:05:04,250", content)
+
+    def test_convert_ttml_times_have_three_decimals(self):
+        # Players read "00:00:01,5" as 1.005 seconds and skip "00:00:01" and "30f"
+        times = {
+            'begin="00:00:01" end="00:00:03"': "00:00:01,000 --> 00:00:03,000",
+            'begin="00:00:01.5" end="00:00:03.25"': "00:00:01,500 --> 00:00:03,250",
+            'begin="00:00:01.250000" end="00:00:59.9996"': "00:00:01,250 --> 00:01:00,000",
+            'begin="30f" end="75f"': "00:00:01,000 --> 00:00:02,500",
+            'begin="00:00:01.5" dur="15f"': "00:00:01,500 --> 00:00:02,000",
+        }
+        source = os.path.join(self.temp_dir, "decimals.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write('<tt xmlns="http://www.w3.org/ns/ttml" '
+                    'xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="30"><body><div>\n')
+            f.writelines(f"<p {time}>Line</p>\n" for time in times)
+            f.write("</div></body></tt>")
+        converted, messages = convert_to_srt(source, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            self.assertEqual([line for line in f.read().splitlines() if "-->" in line], list(times.values()))
 
     def _convert_ttml_body(self, body, root_attrs=""):
         source = os.path.join(self.temp_dir, "whitespace.ttml")

@@ -772,7 +772,13 @@ def start_sync_process(app):
             has_custom_whisper = "--whisper" in extra_args.split() or any(
                 t.startswith("--whisper=") for t in extra_args.split()
             )
-            if not has_custom_whisper and whisper_download.needs_download():
+            needs_speech = any(
+                item["reference_path"]
+                and os.path.splitext(item["reference_path"])[1].lower() not in SUBTITLE_EXTENSIONS
+                for item in items
+            )
+            model = whisper_download.selected_model(app.config)
+            if needs_speech and not has_custom_whisper and whisper_download.needs_download(model):
                 if getattr(app, "_whisper_download_in_progress", False):
                     return
                 app._whisper_download_in_progress = True

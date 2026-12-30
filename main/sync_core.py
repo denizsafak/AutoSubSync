@@ -57,6 +57,8 @@ class SyncResult:
     # (e.g. LAPSE's unsure/nothing verdict); callers should surface this
     # as "needs review" instead of counting the sync as plain success.
     needs_review: bool = False
+    dual_output: Optional[str] = None
+    dual_error: Optional[str] = None
 
 
 class SyncProgressTracker:
@@ -666,7 +668,8 @@ def build_cmd(
             from resources import whisper_download
 
             model_path = (
-                config.get("_lapse_whisper_model") or whisper_download.installed_model()
+                config.get("_lapse_whisper_model")
+                or whisper_download.installed_model(whisper_download.selected_model(config))
             )
             if model_path:
                 cmd.extend(["--whisper", model_path])
@@ -1382,6 +1385,7 @@ def run_sync(
                             from resources import whisper_download
 
                             _, model_path = whisper_download.ensure_whisper(
+                                model_name=whisper_download.selected_model(effective_config),
                                 log_cb=lambda m: callbacks._log(m, "grey")
                             )
                             effective_config["_lapse_whisper_model"] = model_path
@@ -1540,10 +1544,24 @@ def run_sync(
             msg = str(texts.TOOL_FAILED_WITH_CODE).format(tool=tool, code=rc)
             callbacks._error(msg)
             return SyncResult(False, None, current_tool, msg, rc, _elapsed(start))
+        dual_output = dual_error = None
+        if config.get("dual_ass") and not is_video_ref and not ref_is_url:
+            try:
+                from dual_ass import write_dual_ass
+
+                dual_output = write_dual_ass(effective_reference, output)
+            except Exception as exc:
+                # The primary sync already succeeded. Preserve it even if the
+                # optional export fails, e.g. with an image-based subtitle.
+                dual_error = str(exc)
+                callbacks._log(f"Dual ASS export failed: {dual_error}", "orange")
+            else:
+                callbacks._log(f"Dual ASS: {dual_output}", "green")
         if tracker is not None:
             tracker.finish(True)
         return SyncResult(
-            True, output, current_tool, "ok", rc, _elapsed(start), False, needs_review
+            True, output, current_tool, "ok", rc, _elapsed(start), False, needs_review,
+            dual_output=dual_output, dual_error=dual_error,
         )
     except Exception as e:
         if callbacks._cancelled():

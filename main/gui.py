@@ -2,6 +2,7 @@ import os, base64, html
 import texts
 import platform
 import logging
+from unicodedata import bidirectional
 from PyQt6.QtWidgets import (
     QApplication,
     QWidget,
@@ -23,6 +24,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import (
     Qt,
+    QLocale,
     QTimer,
     QSize,
     QFileInfo,
@@ -32,6 +34,7 @@ from PyQt6.QtCore import (
     QRect,
     QThread,
     pyqtSignal,
+    pyqtSlot,
 )
 from PyQt6.QtGui import (
     QIcon,
@@ -118,6 +121,13 @@ class _PortableMigrationWorker(QThread):
         self.succeeded.emit()
 
 
+def apply_layout_direction(language):
+    """Follow the translation chosen in settings, independently of the OS locale."""
+    if language not in LANGUAGES.values():
+        language = get_locale()
+    QApplication.setLayoutDirection(QLocale(language).textDirection())
+
+
 def initial_window_geometry(available):
     """Return a centered window geometry that fits inside the work area.
 
@@ -156,6 +166,18 @@ def wrap_filename(name, interval=16):
                 wrapped.append("\u200b")
                 run = 0
     return "".join(wrapped)
+
+
+class _TabLayout(QVBoxLayout):
+    """Pad the side with the scrollbar and tie its signal to the layout's lifetime."""
+
+    @pyqtSlot(int, int)
+    def update_scrollbar_padding(self, minimum, maximum):
+        gap = 10 if maximum > minimum else 0
+        left, right = (gap, 0) if self.parentWidget().isRightToLeft() else (0, gap)
+        margins = self.contentsMargins()
+        if (margins.left(), margins.right()) != (left, right):
+            self.setContentsMargins(left, margins.top(), right, margins.bottom())
 
 
 class InputBox(QLabel):
@@ -242,13 +264,12 @@ class InputBox(QLabel):
             self.total_shifted_ms = 0  # Track total shifted amount
 
         if label:
-            l = QLabel(label, self)
-            l.setObjectName("boxLabel")
-            l.setStyleSheet(
+            self.box_label = QLabel(label, self)
+            self.box_label.setObjectName("boxLabel")
+            self.box_label.setStyleSheet(
                 f"QLabel#boxLabel {{ background: transparent; border: none; color: {COLORS['GREY']}; }}"
             )
-            l.move(10, 8)
-            l.show()
+            self.box_label.show()
 
     def showEvent(self, event):
         """Reapply stylesheet when the widget is shown to ensure hover and state work correctly."""
@@ -302,12 +323,20 @@ class InputBox(QLabel):
 
     def _position_corner_buttons(self):
         """Position overlay corner action buttons and labels inside the InputBox."""
+        # A file name is always LTR. Its overlay controls follow the application.
+        def corner(widget, leading=False):
+            if leading != QApplication.isRightToLeft():
+                return 10
+            return self.width() - widget.width() - 10
+
+        if hasattr(self, "box_label"):
+            self.box_label.move(corner(self.box_label, leading=True), 8)
         if hasattr(self, "clear_btn") and self.clear_btn.isVisible():
-            self.clear_btn.move(self.width() - self.clear_btn.width() - 10, 10)
+            self.clear_btn.move(corner(self.clear_btn), 10)
         if hasattr(self, "goto_folder_btn") and self.goto_folder_btn.isVisible():
             self.goto_folder_btn.adjustSize()
             self.goto_folder_btn.move(
-                self.width() - self.goto_folder_btn.width() - 10,
+                corner(self.goto_folder_btn),
                 self.height() - self.goto_folder_btn.height() - 10,
             )
         if (
@@ -316,7 +345,7 @@ class InputBox(QLabel):
         ):
             self.extract_embedded_btn.adjustSize()
             self.extract_embedded_btn.move(
-                self.width() - self.extract_embedded_btn.width() - 10,
+                corner(self.extract_embedded_btn),
                 self.height() - self.extract_embedded_btn.height() - 10,
             )
         if (
@@ -324,13 +353,11 @@ class InputBox(QLabel):
             and self.total_shifted_label.isVisible()
         ):
             self.total_shifted_label.move(
-                10, self.height() - self.total_shifted_label.height() - 10
+                corner(self.total_shifted_label, leading=True),
+                self.height() - self.total_shifted_label.height() - 10,
             )
-        # Position load_library_btn at top-right for batch input
         if hasattr(self, "load_library_btn"):
-            self.load_library_btn.move(
-                self.width() - self.load_library_btn.width() - 10, 10
-            )
+            self.load_library_btn.move(corner(self.load_library_btn), 10)
 
     def handle_file_dialog(self):
         if self.input_type == "subtitle":
@@ -551,8 +578,12 @@ class InputBox(QLabel):
 
         # Update display
         display_name = html.escape(wrap_filename(name), quote=False)
+        if any(bidirectional(c) in ("R", "AL") for c in name):
+            # Keep numeric parts and extensions in order, e.g. clip.العربية.03.srt.
+            display_name = "\u200e" + display_name.replace(".", ".\u200e")
+        self.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.setText(
-            f'<img src="data:image/png;base64,{img_data}"><br><span style="display: inline-block; max-width: 100%;"><b>{display_name}</b></span><br>{texts.FILE_SIZE}: {format_num(size)}'
+            f'<img src="data:image/png;base64,{img_data}"><br><span style="display: inline-block; max-width: 100%;"><b>{display_name}</b></span><br>{texts.FILE_SIZE}: \u200e{format_num(size)}'
         )
         self.setWordWrap(True)
         self._active_state_key = "active"
@@ -625,6 +656,7 @@ class InputBox(QLabel):
             main_window.manual_message_label.setVisible(False)
 
         self.file_path = None
+        self.unsetLayoutDirection()
         self.setText(self.default_text)
         self._active_state_key = "default"
         self._apply_style()
@@ -691,6 +723,7 @@ class autosubsyncapp(QWidget):
         merged_config = dict(DEFAULT_OPTIONS)
         merged_config.update(load_config())
         self.config = merged_config
+        apply_layout_direction(self.config["language"])
         self.batch_mode_enabled = self.config.get(
             "batch_mode", DEFAULT_OPTIONS["batch_mode"]
         )
@@ -820,8 +853,10 @@ class autosubsyncapp(QWidget):
         self.refresh_theme_icons(theme)
 
     def changeEvent(self, event):
-        """Refresh icons when the system theme changes while using System theme."""
+        """Keep the settings button in sync with layout and theme changes."""
         super().changeEvent(event)
+        if event.type() == QEvent.Type.LayoutDirectionChange:
+            self._position_settings_button()
         if event.type() == QEvent.Type.ApplicationPaletteChange and hasattr(
             self, "config"
         ):
@@ -1106,7 +1141,7 @@ class autosubsyncapp(QWidget):
         self.update_settings_icon()
         self.settings_btn.setToolTip(texts.SETTINGS)
         self.settings_btn.setFixedSize(36, 36)
-        self.settings_btn.move(self.width() - 36 - 15, 15)
+        self._position_settings_button()
 
         # Create settings menu
         self.settings_menu = _SettingsMenu(self)
@@ -1292,6 +1327,14 @@ class autosubsyncapp(QWidget):
             lambda checked: update_config(self, "keep_converted_subtitles", checked)
         )
         self.settings_menu.addAction(self.keep_converted_subtitles_action)
+
+        self.dual_ass_action = QAction(texts.DUAL_ASS, self)
+        self.dual_ass_action.setCheckable(True)
+        self.dual_ass_action.setChecked(self.config["dual_ass"])
+        self.dual_ass_action.triggered.connect(
+            lambda checked: update_config(self, "dual_ass", checked)
+        )
+        self.settings_menu.addAction(self.dual_ass_action)
 
         self.keep_converted_audio_files_action = QAction(
             texts.KEEP_CONVERTED_AUDIO_FILES, self
@@ -1516,8 +1559,12 @@ class autosubsyncapp(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._position_settings_button()
+
+    def _position_settings_button(self):
         if hasattr(self, "settings_btn"):
-            self.settings_btn.move(self.width() - 36 - 15, 15)
+            x = 15 if self.isRightToLeft() else self.width() - self.settings_btn.width() - 15
+            self.settings_btn.move(x, 15)
 
     def change_language(self, language_code):
         """Handle language change with restart confirmation"""
@@ -1540,6 +1587,7 @@ class autosubsyncapp(QWidget):
             # Update the config
             self.config["language"] = language_code
             save_config(self.config)
+            apply_layout_direction(language_code)
             restart_application()
         else:
             # Revert the selection to the current language
@@ -1563,21 +1611,10 @@ class autosubsyncapp(QWidget):
 
         content = QWidget()
         content.setAutoFillBackground(False)
-        l = QVBoxLayout(content)
+        l = _TabLayout(content)
         l.setContentsMargins(0, 0, 0, 0)
         l.setSpacing(15)
-
-        def update_scrollbar_padding(_minimum=0, maximum=0):
-            # Keep a small gap between the content and the scrollbar when it
-            # is visible; otherwise let the content use the full width.
-            right = 10 if maximum > 0 else 0
-            margins = l.contentsMargins()
-            if margins.right() != right:
-                l.setContentsMargins(
-                    margins.left(), margins.top(), right, margins.bottom()
-                )
-
-        scroll.verticalScrollBar().rangeChanged.connect(update_scrollbar_padding)
+        scroll.verticalScrollBar().rangeChanged.connect(l.update_scrollbar_padding)
 
         scroll.setWidget(content)
         outer.addWidget(scroll)

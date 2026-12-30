@@ -295,6 +295,7 @@ class LibraryManagerDialog(QDialog):
 
         # Folder list
         self.folder_tree = QTreeWidget()
+        self.folder_tree.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         self.folder_tree.setHeaderLabels([texts.FOLDER_PATH, texts.STATUS])
         self.folder_tree.setColumnCount(2)
         self.folder_tree.setRootIsDecorated(False)

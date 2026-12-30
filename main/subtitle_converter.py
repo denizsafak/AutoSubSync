@@ -5,6 +5,7 @@ This module provides functionality to convert various subtitle formats to SRT fo
 Supported formats include: SUB, ASS/SSA, TTML/DFXP/ITT, VTT, SBV, STL, and SMI.
 """
 
+import html
 import os
 import re
 import texts
@@ -146,6 +147,11 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
             collecting = False
 
             for line in ass:
+                if line.startswith("[") and line.strip().endswith("]"):
+                    # A new section (e.g. [Aegisub Project Garbage] after
+                    # [Events]) is not part of the last subtitle
+                    collecting = False
+                    continue
                 if line.startswith("Dialogue:"):
                     collecting = True
                     if buffer:
@@ -158,7 +164,14 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
 
                     start = parts[1].strip()
                     end = parts[2].strip()
-                    text = parts[9].replace("\\N", "\n").strip()
+                    # \N and \n are line breaks, \h is a hard space
+                    text = (
+                        parts[9]
+                        .replace("\\N", "\n")
+                        .replace("\\n", "\n")
+                        .replace("\\h", " ")
+                        .strip()
+                    )
 
                     # Replace ASS/SSA tags with SRT tags
                     text = _ass_overrides_to_srt(text)
@@ -172,6 +185,13 @@ def convert_ass_to_srt(input_file: str, output_file: str) -> None:
                     continue
                 elif collecting:
                     line = line.strip()
+                    if not line:
+                        continue
+                    line = (
+                        line.replace("\\N", "\n")
+                        .replace("\\n", "\n")
+                        .replace("\\h", " ")
+                    )
                     # Replace ASS/SSA tags with SRT tags
                     line = line.replace("{i}", "<i>").replace("{/i}", "</i>")
                     line = line.replace("{u}", "<u>").replace("{/u}", "</u>")
@@ -316,12 +336,12 @@ def _ttml_text(text: str, keep_space: bool) -> str:
     return text if keep_space else re.sub(r"[ \t\r\n]+", " ", text)
 
 
-def _ttml_offset(timestamp: str, tick_rate: float) -> str:
+def _ttml_offset(timestamp: str, tick_rate: float, frame_rate: int = 25) -> str:
     """Convert offsets to seconds and leave clock times unchanged."""
-    # Offset times: "1.5s", "1500ms", "2m", "1h", "10010000t"
-    offset = re.fullmatch(r"(\d+(?:\.\d+)?)(h|ms|m|s|t)", timestamp.strip())
+    # Offset times: "1.5s", "1500ms", "2m", "1h", "36f", "10010000t"
+    offset = re.fullmatch(r"(\d+(?:\.\d+)?)(h|ms|m|s|f|t)", timestamp.strip())
     if offset:
-        scale = {"h": 3600, "m": 60, "s": 1, "ms": 0.001, "t": 1 / tick_rate}[offset[2]]
+        scale = {"h": 3600, "m": 60, "s": 1, "ms": 0.001, "f": 1 / frame_rate, "t": 1 / tick_rate}[offset[2]]
         return str(float(offset[1]) * scale)
     return timestamp
 
@@ -329,7 +349,7 @@ def _ttml_offset(timestamp: str, tick_rate: float) -> str:
 def _ttml_seconds(timestamp: str, tick_rate: float, frame_rate: int = 25) -> float:
     """Keep fractional seconds until the start and duration have been added."""
     if ":" not in timestamp:
-        return float(_ttml_offset(timestamp, tick_rate))
+        return float(_ttml_offset(timestamp, tick_rate, frame_rate))
     clock = format_ttml_time(timestamp, tick_rate, frame_rate)
     hours, minutes, seconds = clock.replace(",", ".").split(":")
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
@@ -346,7 +366,7 @@ def format_ttml_time(timestamp: str, tick_rate: float = 1, frame_rate: int = 25)
     Returns:
         Formatted time string in SRT format
     """
-    timestamp = _ttml_offset(timestamp, tick_rate)
+    timestamp = _ttml_offset(timestamp, tick_rate, frame_rate)
     # Check for SMPTE format HH:MM:SS:FF
     if timestamp.count(":") == 3:
         try:
@@ -357,7 +377,12 @@ def format_ttml_time(timestamp: str, tick_rate: float = 1, frame_rate: int = 25)
             return timestamp
     # Check if already in HH:MM:SS format
     elif ":" in timestamp:
-        return timestamp.replace(".", ",")
+        # SRT needs exactly three decimals, TTML allows any number of them, or none
+        clock = re.fullmatch(r"(\d+):(\d+):(\d+(?:\.\d+)?)", timestamp.strip())
+        if not clock:
+            return timestamp.replace(".", ",")
+        hours, minutes, seconds = clock.groups()
+        return format_ms_to_srt_time(round((int(hours) * 3600 + int(minutes) * 60 + float(seconds)) * 1000))
     # Convert from seconds to HH:MM:SS,mmm
     else:
         try:
@@ -410,6 +435,10 @@ def convert_vtt_to_srt(input_file: str, output_file: str) -> None:
                         if not next_line:
                             break
                         cleaned_line = tag_pattern.sub("", next_line)
+                        # SRT has neither tag classes (<i.loud>) nor character
+                        # references (&amp;)
+                        cleaned_line = re.sub(r"<([biu])[.\s][^>]*>", r"<\1>", cleaned_line)
+                        cleaned_line = html.unescape(cleaned_line)
                         text += cleaned_line + "\n"
                     srt.write(f"{text.strip()}\n\n")
     except Exception as e:

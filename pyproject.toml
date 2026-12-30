@@ -33,6 +33,7 @@ dependencies = [
     "requests",
     "psutil",
     "platformdirs",
+    "pysubs2>=1.7.1",
     "ffsubsync",
     "autosubsync",
     "soundfile>=0.13.1",
