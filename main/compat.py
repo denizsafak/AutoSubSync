@@ -4,9 +4,11 @@ import importlib.util
 import logging
 import os
 import platform
+import subprocess
 import sys
 import types
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 
 """
@@ -15,6 +17,33 @@ Handles shims for deprecated or removed features in newer Python versions.
 """
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def windowless_subprocesses():
+    """Suppress Windows console windows only while a bundled CLI runs."""
+    if platform.system() != "Windows":
+        yield
+        return
+
+    original = subprocess.Popen
+
+    # Dependencies imported by the engine can subclass Popen. A function
+    # wrapper breaks their class definitions before any child is started.
+    class WindowlessPopen(original):
+        def __init__(self, *args, **kwargs):
+            if len(args) > 13:  # creationflags was passed positionally
+                args = (*args[:13], args[13] | subprocess.CREATE_NO_WINDOW, *args[14:])
+            else:
+                kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+            super().__init__(*args, **kwargs)
+
+    subprocess.Popen = WindowlessPopen
+    try:
+        yield
+    finally:
+        subprocess.Popen = original
+
 
 # Keep a reference to the loaded libsndfile handle so the dynamic loader does
 # not unload it after the compatibility check returns.

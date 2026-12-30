@@ -1,25 +1,11 @@
 import os
 import sys
-import platform
+import subprocess
 from multiprocessing import freeze_support
 try:
     from . import compat  # Installed package: relative import
 except ImportError:
     import compat  # Direct script execution: bare import
-
-# Monkey-patch subprocess.Popen to always use CREATE_NO_WINDOW on Windows
-import subprocess
-
-if platform.system() == "Windows":
-    _orig_popen = subprocess.Popen
-
-    def _patched_popen(*args, **kwargs):
-        flags = kwargs.get("creationflags", 0)
-        flags |= getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        kwargs["creationflags"] = flags
-        return _orig_popen(*args, **kwargs)
-
-    subprocess.Popen = _patched_popen
 
 
 def _get_silero_vad_model_path():
@@ -295,6 +281,7 @@ def _load_ffsubsync():
         return None, e
 
 
+@compat.windowless_subprocesses()
 def cli_entry(args=None):
     """
     Entry point for module-based execution. Accepts a list of arguments (excluding script name),
