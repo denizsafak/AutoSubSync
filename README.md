@@ -23,7 +23,7 @@ AutoSubSync is a user-friendly tool that automatically synchronizes your subtitl
 
 Or install with [Scoop](https://scoop.sh):
 ```powershell
-scoop bucket add autosubsync https://github.com/denizsafak/AutoSubSync.git
+scoop bucket add assy https://github.com/denizsafak/AutoSubSync.git
 scoop install assy
 ```
 
