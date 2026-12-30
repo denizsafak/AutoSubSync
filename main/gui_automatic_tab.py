@@ -7,6 +7,8 @@ The module exports:
 - All the UI setup and functionality for the automatic synchronization tab
 """
 
+import html
+import json
 import os
 import logging
 import texts
@@ -28,10 +30,11 @@ from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
 )
-from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtCore import QProcess, QSize, Qt, QTimer
 from constants import (
     COLORS,
     DEFAULT_OPTIONS,
+    FFPROBE_EXECUTABLE,
     SYNC_TOOLS,
     AUTOMATIC_SAVE_MAP,
     is_video_extension,
@@ -514,6 +517,74 @@ def show_add_arguments_dialog(self):
         self.update_args_tooltip()
 
 
+def _set_audio_track_names(slider, streams):
+    """Use audio ordinals (a:0, a:1, ...) rather than container stream indices."""
+    names = {}
+    for index, stream in enumerate(streams):
+        if index > slider.maximum():
+            break
+        tags = stream.get("tags") or {}
+        title = tags.get("title") or tags.get("handler_name") or ""
+        title = " ".join(title.split())
+        if title == "SoundHandler":
+            title = ""
+        language = (tags.get("language") or "").strip()
+        if language.lower() == "und":
+            language = ""
+        name = " · ".join(filter(None, (title, language))) or stream.get("codec_name")
+        if name:
+            names[index] = f"{index} — {name}"
+
+    if not names:
+        return
+
+    label = slider.value_label
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    tooltip = "\n".join([slider.toolTip(), *names.values()])
+    slider.setToolTip("<qt>" + html.escape(tooltip).replace("\n", "<br>") + "</qt>")
+    label.setToolTip(slider.toolTip())
+
+    def update_label(value):
+        text = names.get(value, str(value))
+        label.setText(
+            label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 230)
+        )
+
+    slider.valueChanged.connect(update_label)
+    update_label(slider.value())
+
+
+def _load_audio_track_names(dialog, slider, path):
+    """Probe the selected video without blocking the dialog or changing settings."""
+    if not is_video_extension(path) or not os.path.isfile(path):
+        return
+
+    probe = QProcess(dialog)
+
+    def on_finished(code, status):
+        if code or status != QProcess.ExitStatus.NormalExit:
+            return
+        try:
+            data = json.loads(bytes(probe.readAllStandardOutput()))
+        except ValueError:
+            return
+        _set_audio_track_names(slider, data.get("streams") or [])
+
+    probe.finished.connect(on_finished)
+    probe.finished.connect(probe.deleteLater)
+    probe.errorOccurred.connect(probe.deleteLater)
+    dialog.finished.connect(probe.kill)
+    QTimer.singleShot(10000, probe.kill)
+    probe.start(
+        FFPROBE_EXECUTABLE,
+        [
+            "-v", "error", "-protocol_whitelist", "file", "-select_streams", "a",
+            "-show_entries", "stream=codec_name:stream_tags=language,title,handler_name",
+            "-of", "json", os.path.abspath(path),
+        ],
+    )
+
+
 def show_other_options_dialog(self):
     """Show the per-tool other options dialog with consistent spacing and tool context."""
     current_tool = getattr(self, "current_sync_tool", None)
@@ -606,6 +677,13 @@ def show_other_options_dialog(self):
             slider.valueChanged.connect(
                 lambda value, key=config_key: update_config(self, key, value)
             )
+            if option_name == "audio_track" and not getattr(
+                self, "batch_mode_enabled", False
+            ):
+                reference = getattr(self, "video_ref_input", None)
+                _load_audio_track_names(
+                    dialog, slider, getattr(reference, "file_path", None)
+                )
 
         elif option_type == "spacer":
             value = option_data.get("value", 10)
