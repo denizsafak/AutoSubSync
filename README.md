@@ -258,7 +258,7 @@ Advanced settings include ffsubsync quality and offset limits, segmented samplin
 
 #### Choosing a Whisper model in LAPSE
 
-In **Automatic → LAPSE**, enable **Use Whisper speech model** and choose a **Whisper model**. The default is still `base`. The size next to each name gives the approximate download size. The `.en` variants are English-only.
+In **Automatic → LAPSE**, enable **Use Whisper speech model** and choose a **Whisper model** in **Other options**. The default is still `base`. The size next to each name gives the approximate download size. The `.en` variants are English-only.
 
 The first sync with a media reference downloads whisper-cli and the selected model if needed. Switching back to a cached model reuses its file. A manual `--whisper` argument takes precedence. For a saved configuration, set `lapse_use_whisper` to `true` and `lapse_whisper_model` to the filename, for example `ggml-small.en-tdrz.bin`.
 

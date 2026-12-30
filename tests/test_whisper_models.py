@@ -40,12 +40,20 @@ class TestWhisperModels(unittest.TestCase):
                 )
 
     def test_model_choices_and_labels(self):
-        options = SYNC_TOOLS["lapse"]["options"]["whisper_model"]
+        import texts
+
+        self.assertNotIn("whisper_model", SYNC_TOOLS["lapse"]["options"])
+        options = SYNC_TOOLS["lapse"]["other_options"]["whisper_model"]
         self.assertIn(TDRZ, options["values"])
         self.assertEqual(set(options["values"]), set(options["value_labels"]))
+        use_whisper = SYNC_TOOLS["lapse"]["options"]["use_whisper"]
         for locale in LANGUAGES.values():
             self.assertTrue(options["label"].get(locale))
             self.assertTrue(options["tooltip"].get(locale))
+            self.assertIn(
+                texts.OTHER_OPTIONS.get(locale),
+                use_whisper["tooltip"].get(locale),
+            )
 
     @patch.object(whisper, "installed_cli", return_value="whisper-cli")
     @patch.object(whisper.requests, "get")

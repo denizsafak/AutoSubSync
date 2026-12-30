@@ -633,10 +633,20 @@ class TestLapseIntegration(unittest.TestCase):
         from constants import SYNC_TOOLS, LANGUAGES
 
         lapse_other_options = SYNC_TOOLS["lapse"]["other_options"]
-        new_keys = ["force", "strict", "snap", "no_sidecar", "confidence", "audio_track", "sub_track", "min_shift"]
+        new_keys = [
+            "force",
+            "strict",
+            "snap",
+            "no_sidecar",
+            "confidence",
+            "audio_track",
+            "sub_track",
+            "min_shift",
+            "whisper_model",
+        ]
         self.assertEqual(
             list(lapse_other_options),
-            ["force", "strict", "snap", "no_sidecar", "confidence", "audio_track", "sub_track", "min_shift"],
+            new_keys,
             "lapse other options must keep no_sidecar directly under snap",
         )
         for key in new_keys:
@@ -917,11 +927,17 @@ class TestLapseIntegration(unittest.TestCase):
                     )
                 if "value_labels" in opt_data:
                     for val_k, val_labels in opt_data["value_labels"].items():
-                        for lang_code in LANGUAGES.values():
-                            val_lbl = val_labels.get(lang_code)
+                        if isinstance(val_labels, dict):
+                            for lang_code in LANGUAGES.values():
+                                val_lbl = val_labels.get(lang_code)
+                                self.assertTrue(
+                                    val_lbl,
+                                    f"Missing value_label for {tool_name}.{opt_key}.{val_k} in {lang_code}",
+                                )
+                        else:
                             self.assertTrue(
-                                val_lbl,
-                                f"Missing value_label for {tool_name}.{opt_key}.{val_k} in {lang_code}",
+                                val_labels,
+                                f"Missing value_label for {tool_name}.{opt_key}.{val_k}",
                             )
 
     def test_build_cmd_all_tools_other_options(self):
