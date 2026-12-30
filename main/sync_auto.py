@@ -778,7 +778,16 @@ def start_sync_process(app):
                 for item in items
             )
             model = whisper_download.selected_model(app.config)
-            if needs_speech and not has_custom_whisper and whisper_download.needs_download(model):
+            use_cuda = whisper_download.cuda_requested(app.config)
+            if (
+                needs_speech
+                and not has_custom_whisper
+                and (
+                    whisper_download.needs_download(model, use_cuda=True)
+                    if use_cuda
+                    else whisper_download.needs_download(model)
+                )
+            ):
                 if getattr(app, "_whisper_download_in_progress", False):
                     return
                 app._whisper_download_in_progress = True

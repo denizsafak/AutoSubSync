@@ -44,11 +44,13 @@ default_encoding = sys.getfilesystemencoding()
 _process_lock = threading.Lock()
 
 
-def create_process(cmd):
+def create_process(cmd, extra_env=None):
     """Create a subprocess with proper threading support and termination handling."""
     with _process_lock:
         logger.info(f"Executing: {' '.join(cmd) if isinstance(cmd, list) else cmd}")
         env = {**os.environ, "TERM": "dumb", "COLUMNS": "70"}
+        if extra_env:
+            env.update(extra_env)
 
         # If executing lapse, ensure LAPSE_ONNXRUNTIME and LAPSE_VAD_MODEL are provided
         if cmd and ("lapse" in os.path.basename(cmd[0]).lower()):
@@ -2781,8 +2783,15 @@ def ensure_whisper_with_dialog(parent, callback=None):
     """
     from resources import whisper_download
 
-    model = whisper_download.selected_model(getattr(parent, "config", {}))
-    if not whisper_download.needs_download(model):
+    cfg = getattr(parent, "config", {})
+    model = whisper_download.selected_model(cfg)
+    use_cuda = whisper_download.cuda_requested(cfg)
+    needs_dl = (
+        whisper_download.needs_download(model, use_cuda=True)
+        if use_cuda
+        else whisper_download.needs_download(model)
+    )
+    if not needs_dl:
         if callback:
             callback(True)
         return
@@ -2795,10 +2804,20 @@ def ensure_whisper_with_dialog(parent, callback=None):
         progress = pyqtSignal(int)
         finished = pyqtSignal(bool, str)
 
+    cli_desc = "whisper-cli"
+    if (
+        use_cuda
+        and whisper_download.cuda_session_fallback_reason() is None
+        and not whisper_download.installed_cli(use_cuda=True)
+    ):
+        cuda_ok, _ = whisper_download.check_cuda_available()
+        if cuda_ok:
+            cli_desc = "CUDA whisper-cli (~700 MB)"
+
     dialog, label, _progress_bar, set_progress = _create_download_dialog(
         parent,
         "Downloading Whisper",
-        f"Preparing Whisper speech filter (whisper-cli & {model})...",
+        f"Preparing Whisper speech filter ({cli_desc} & {model})...",
     )
     signals = WhisperDownloadSignals(dialog)
     dialog._signals = signals
@@ -2839,6 +2858,7 @@ def ensure_whisper_with_dialog(parent, callback=None):
         try:
             whisper_download.ensure_whisper(
                 model_name=model,
+                use_cuda=use_cuda,
                 log_cb=signals.status.emit,
                 progress_cb=signals.progress.emit,
             )

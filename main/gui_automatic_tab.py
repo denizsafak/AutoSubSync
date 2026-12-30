@@ -618,6 +618,11 @@ def show_other_options_dialog(self):
     layout.addWidget(description_label)
 
     for option_name, option_data in other_options.items():
+        if option_data.get("windows_x64_only"):
+            from resources import whisper_download
+
+            if not whisper_download.is_windows_x64():
+                continue
         option_type = option_data.get("type")
         label = option_data.get("label", "")
         config_key = f"{current_tool}_{option_name}"
@@ -630,6 +635,12 @@ def show_other_options_dialog(self):
             checkbox.toggled.connect(
                 lambda state, key=config_key: update_config(self, key, state)
             )
+            if option_name == "whisper_cuda":
+                from resources import whisper_download
+
+                checkbox.toggled.connect(
+                    lambda _state: whisper_download.reset_cuda_session_state()
+                )
             layout.addWidget(checkbox)
 
         elif option_type == "dropdown":

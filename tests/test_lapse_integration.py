@@ -643,6 +643,7 @@ class TestLapseIntegration(unittest.TestCase):
             "sub_track",
             "min_shift",
             "whisper_model",
+            "whisper_cuda",
         ]
         self.assertEqual(
             list(lapse_other_options),

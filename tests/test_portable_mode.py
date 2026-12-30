@@ -518,7 +518,7 @@ class TestPortableRoutingAndDownloads(unittest.TestCase, _PortableEnvMixin):
                 "assets": [
                     {
                         "name": "whisper-linux-x86_64.tar.gz",
-                        "browser_download_url": "https://example.invalid/whisper.tar.gz",
+                        "browser_download_url": "https://github.com/ggml-org/whisper.cpp/releases/download/b1/whisper-linux-x86_64.tar.gz",
                     }
                 ]
             }

@@ -26,6 +26,8 @@ class TestWhisperModels(unittest.TestCase):
         folder = patch.object(whisper, "get_model_dir", return_value=tmp.name)
         folder.start()
         self.addCleanup(folder.stop)
+        whisper.reset_cuda_session_state()
+        self.addCleanup(whisper.reset_cuda_session_state)
         self.config = dict(
             DEFAULT_OPTIONS, lapse_use_whisper=True, lapse_whisper_model=TDRZ
         )
@@ -164,3 +166,205 @@ class TestWhisperModels(unittest.TestCase):
             sync_auto.start_sync_process(app)
             self.assertEqual(worker.return_value.prepare_and_run.call_count, 2)
             needs.assert_called_once_with(TDRZ)
+
+    def test_cuda_option_metadata_and_translations(self):
+        self.assertFalse(DEFAULT_OPTIONS["lapse_whisper_cuda"])
+        opt = SYNC_TOOLS["lapse"]["other_options"]["whisper_cuda"]
+        self.assertEqual(opt["type"], "checkbox")
+        self.assertTrue(opt["windows_x64_only"])
+        for locale in LANGUAGES.values():
+            self.assertTrue(opt["label"].get(locale))
+            self.assertTrue(opt["tooltip"].get(locale))
+
+    def test_check_cuda_available_driver_versions(self):
+        with patch.object(whisper, "is_windows_x64", return_value=False):
+            ok, msg = whisper.check_cuda_available()
+            self.assertFalse(ok)
+            self.assertIn("Windows x64", msg)
+
+        with (
+            patch.object(whisper, "is_windows_x64", return_value=True),
+            patch.object(whisper, "_find_nvidia_smi", return_value=None),
+        ):
+            ok, msg = whisper.check_cuda_available()
+            self.assertFalse(ok)
+            self.assertIn("nvidia-smi", msg)
+
+        old_proc = MagicMock(returncode=0, stdout="535.98, NVIDIA GeForce RTX 3060\n")
+        with (
+            patch.object(whisper, "is_windows_x64", return_value=True),
+            patch.object(whisper, "_find_nvidia_smi", return_value="nvidia-smi"),
+            patch.object(whisper.subprocess, "run", return_value=old_proc),
+        ):
+            ok, msg = whisper.check_cuda_available()
+            self.assertFalse(ok)
+            self.assertIn("551.61", msg)
+
+        good_proc = MagicMock(returncode=0, stdout="560.94, NVIDIA GeForce RTX 4070\n")
+        with (
+            patch.object(whisper, "is_windows_x64", return_value=True),
+            patch.object(whisper, "_find_nvidia_smi", return_value="nvidia-smi"),
+            patch.object(whisper.subprocess, "run", return_value=good_proc),
+        ):
+            ok, msg = whisper.check_cuda_available()
+            self.assertTrue(ok)
+            self.assertIn("RTX 4070", msg)
+            self.assertIn("560.94", msg)
+
+    def test_ensure_whisper_cuda_uses_cuda_or_falls_back_to_cpu(self):
+        model_path = self.models / "ggml-base.bin"
+        model_path.write_bytes(b"model")
+        cuda_dir = self.models / "cuda"
+        cuda_dir.mkdir()
+        cuda_cli = cuda_dir / whisper.BINARY_NAME
+        cuda_cli.write_bytes(b"cuda")
+        cpu_cli = self.models / whisper.BINARY_NAME
+        cpu_cli.write_bytes(b"cpu")
+
+        # 1. Compatible GPU + verified CUDA binary -> selects CUDA CLI
+        with (
+            patch.object(whisper, "get_dist_bin_path", return_value=str(self.models)),
+            patch.object(whisper, "is_windows_x64", return_value=True),
+            patch.object(
+                whisper, "check_cuda_available", return_value=(True, "RTX 4070 (driver 560.94)")
+            ),
+            patch.object(whisper, "_verify_cli_executable", return_value=True),
+        ):
+            cli, model = whisper.ensure_whisper(use_cuda=True)
+            self.assertEqual(Path(cli), cuda_cli)
+            self.assertEqual(Path(model), model_path)
+
+        # 2. Incompatible driver -> falls back to CPU CLI without downloading CUDA
+        logs = []
+        with (
+            patch.object(whisper, "get_dist_bin_path", return_value=str(self.models)),
+            patch.object(whisper, "is_windows_x64", return_value=True),
+            patch.object(
+                whisper, "check_cuda_available", return_value=(False, "driver too old")
+            ),
+            patch.object(whisper, "download_cli") as dl,
+        ):
+            cli, _ = whisper.ensure_whisper(log_cb=logs.append, use_cuda=True)
+            self.assertEqual(Path(cli), cpu_cli)
+            dl.assert_not_called()
+            self.assertTrue(any("falling back to CPU" in m for m in logs))
+
+        # 3. CUDA binary fails verification -> falls back to CPU CLI and disables CUDA for session
+        logs.clear()
+        with (
+            patch.object(whisper, "get_dist_bin_path", return_value=str(self.models)),
+            patch.object(whisper, "is_windows_x64", return_value=True),
+            patch.object(
+                whisper, "check_cuda_available", return_value=(True, "RTX 4070 (driver 560.94)")
+            ),
+            patch.object(whisper, "_verify_cli_executable", return_value=False),
+        ):
+            cli, _ = whisper.ensure_whisper(log_cb=logs.append, use_cuda=True)
+            self.assertEqual(Path(cli), cpu_cli)
+            self.assertTrue(any("failed verification" in m for m in logs))
+            self.assertIsNotNone(whisper.cuda_session_fallback_reason())
+            # Subsequent needs_download check must not loop back into downloading CUDA
+            self.assertFalse(whisper.needs_download("ggml-base.bin", use_cuda=True))
+
+    def test_cuda_download_security_and_disk_space_guards(self):
+        # 1. Insufficient disk space triggers CPU fallback without touching the network
+        model_path = self.models / "ggml-base.bin"
+        model_path.write_bytes(b"model")
+        cpu_cli = self.models / whisper.BINARY_NAME
+        cpu_cli.write_bytes(b"cpu")
+        low_disk = MagicMock(free=500_000_000)
+        with (
+            patch.object(whisper, "get_dist_bin_path", return_value=str(self.models)),
+            patch.object(whisper, "is_windows_x64", return_value=True),
+            patch.object(
+                whisper, "check_cuda_available", return_value=(True, "RTX 4070 (driver 560.94)")
+            ),
+            patch.object(whisper.shutil, "disk_usage", return_value=low_disk),
+            patch.object(whisper.requests, "get") as req_get,
+        ):
+            cli, _ = whisper.ensure_whisper(use_cuda=True)
+            self.assertEqual(Path(cli), cpu_cli)
+            req_get.assert_not_called()
+            self.assertIn("disk space", whisper.cuda_session_fallback_reason())
+
+        # 2. Untrusted download URL is rejected by _resolve_cli_asset
+        bad_release = MagicMock()
+        bad_release.json.return_value = [
+            {
+                "assets": [
+                    {
+                        "name": whisper.CUDA_ARCHIVE_NAME,
+                        "browser_download_url": "https://evil.example/whisper.zip",
+                    }
+                ]
+            }
+        ]
+        with patch.object(whisper.requests, "get", return_value=bad_release):
+            with self.assertRaisesRegex(RuntimeError, "Unexpected download URL"):
+                whisper._resolve_cli_asset(whisper.CUDA_ARCHIVE_NAME)
+
+        # 3. SHA-256 mismatch aborts download_cli before extraction
+        dest = self.models / "bad.zip"
+        resp = MagicMock()
+        resp.headers = {"content-length": "5"}
+        resp.iter_content.return_value = [b"hello"]
+        with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+            whisper._download_response_to_file(
+                resp, str(dest), expected_sha256="0" * 64
+            )
+
+        # 4. _find_nvidia_smi prefers trusted System32 path over PATH
+        fake_sys32 = self.models / "System32"
+        fake_sys32.mkdir()
+        sys_smi = fake_sys32 / "nvidia-smi.exe"
+        sys_smi.write_bytes(b"smi")
+        with (
+            patch.dict(os.environ, {"SystemRoot": str(self.models)}, clear=False),
+            patch.object(whisper.shutil, "which", return_value="/untrusted/nvidia-smi") as which,
+        ):
+            self.assertEqual(whisper._find_nvidia_smi(), str(sys_smi))
+            which.assert_not_called()
+
+    def test_run_sync_falls_back_to_cpu_when_cuda_whisper_fails_at_runtime(self):
+        video, sub, out = [
+            self.models / name for name in ("clip.mkv", "in.srt", "out.srt")
+        ]
+        video.write_bytes(b"video")
+        sub.write_text("1\n00:00:00,000 --> 00:00:02,000\nHello\n", encoding="utf-8")
+        cuda_dir = self.models / "cuda"
+        cuda_dir.mkdir()
+        cuda_cli = str(cuda_dir / whisper.BINARY_NAME)
+        cpu_cli = str(self.models / whisper.BINARY_NAME)
+        model_path = str(self.models / TDRZ)
+
+        calls = []
+
+        def fake_run(cmd, callbacks, **kwargs):
+            env = kwargs.get("extra_env") or {}
+            calls.append(env.get("LAPSE_WHISPER_CLI"))
+            if env.get("LAPSE_WHISPER_CLI") == cuda_cli:
+                callbacks._subprocess_line(
+                    "whisper-cli did not run, put it on the PATH or point LAPSE_WHISPER_CLI at it",
+                    False,
+                )
+                return 0
+            out.write_bytes(sub.read_bytes())
+            return 0
+
+        def fake_ensure(**kwargs):
+            return (cuda_cli if kwargs.get("use_cuda") else cpu_cli), model_path
+
+        cfg = dict(self.config, lapse_whisper_cuda=True)
+        with (
+            patch("resources.lapse_download.installed", return_value=sys.executable),
+            patch.object(whisper, "is_windows_x64", return_value=True),
+            patch.object(whisper, "get_dist_bin_path", return_value=str(self.models)),
+            patch.object(whisper, "ensure_whisper", side_effect=fake_ensure),
+            patch.object(sync_core, "run_executable_tool", side_effect=fake_run),
+        ):
+            result = sync_core.run_sync(
+                str(video), str(sub), tool="lapse", output=str(out), config=cfg
+            )
+        self.assertTrue(result.ok)
+        self.assertEqual(calls, [cuda_cli, cpu_cli])
+        self.assertIsNotNone(whisper.cuda_session_fallback_reason())

@@ -904,6 +904,7 @@ def run_executable_tool(
     *,
     sync_tool: str,
     process_holder: Optional[dict] = None,
+    extra_env: Optional[dict] = None,
 ):
     """Run an external sync tool binary, streaming its stdout/stderr.
 
@@ -911,7 +912,7 @@ def run_executable_tool(
     so progress bars that rewrite the same line are forwarded with is_overwrite=True,
     while standard CRLF/LF newlines are forwarded with is_overwrite=False.
     """
-    process = create_process(cmd)
+    process = create_process(cmd, extra_env=extra_env) if extra_env else create_process(cmd)
     if process_holder is not None:
         process_holder["process"] = process
     buffer = b""
@@ -1354,6 +1355,9 @@ def run_sync(
             exe_info = current_tool_info["executable"]
             current_os = platform.system()
             exe = exe_info.get(current_os) if isinstance(exe_info, dict) else exe_info
+            tool_extra_env = None
+            used_cuda_whisper = False
+            whisper_model_name = None
             if current_tool == "lapse":
                 try:
                     from resources import lapse_download
@@ -1384,11 +1388,28 @@ def run_sync(
                         try:
                             from resources import whisper_download
 
-                            _, model_path = whisper_download.ensure_whisper(
-                                model_name=whisper_download.selected_model(effective_config),
-                                log_cb=lambda m: callbacks._log(m, "grey")
+                            whisper_model_name = whisper_download.selected_model(effective_config)
+                            use_cuda = whisper_download.cuda_requested(effective_config)
+                            ensure_kwargs = {
+                                "model_name": whisper_model_name,
+                                "log_cb": lambda m: callbacks._log(m, "grey"),
+                            }
+                            if use_cuda:
+                                ensure_kwargs["use_cuda"] = True
+                            cli_path, model_path = whisper_download.ensure_whisper(
+                                **ensure_kwargs
                             )
                             effective_config["_lapse_whisper_model"] = model_path
+                            if use_cuda and cli_path and "LAPSE_WHISPER_CLI" not in os.environ:
+                                cuda_dir = os.path.normcase(
+                                    os.path.abspath(whisper_download.get_cuda_bin_path())
+                                )
+                                cli_dir = os.path.normcase(
+                                    os.path.dirname(os.path.abspath(cli_path))
+                                )
+                                if cli_dir == cuda_dir:
+                                    used_cuda_whisper = True
+                                    tool_extra_env = {"LAPSE_WHISPER_CLI": cli_path}
                         except Exception as e:
                             err_msg = f"Failed to prepare Whisper for LAPSE: {e}"
                             callbacks._error(err_msg)
@@ -1415,15 +1436,43 @@ def run_sync(
                 return SyncResult(
                     False, None, current_tool, "cancelled", None, _elapsed(start), True
                 )
-            rc = run_executable_tool(
-                cmd,
-                callbacks,
-                sync_tool=current_tool,
-                process_holder=process_holder,
-            )
+
+            cuda_whisper_failed = False
+
+            def _run_tool_cmd(run_cmd, run_env=None):
+                nonlocal cuda_whisper_failed
+                run_cb = callbacks
+                if used_cuda_whisper and run_env == tool_extra_env:
+                    orig_sub_line = callbacks.on_subprocess_line
+
+                    def _watch_sub_line(line, is_overwrite):
+                        nonlocal cuda_whisper_failed
+                        if line and "whisper-cli did not run" in line.lower():
+                            cuda_whisper_failed = True
+                        if orig_sub_line:
+                            orig_sub_line(line, is_overwrite)
+
+                    run_cb = SyncCallbacks(
+                        on_log=callbacks.on_log,
+                        on_progress=callbacks.on_progress,
+                        on_subprocess_line=_watch_sub_line,
+                        on_error=callbacks.on_error,
+                        is_cancelled=callbacks.is_cancelled,
+                        progress_tracker=callbacks.progress_tracker,
+                    )
+                run_kwargs = {
+                    "sync_tool": current_tool,
+                    "process_holder": process_holder,
+                }
+                if run_env:
+                    run_kwargs["extra_env"] = run_env
+                return run_executable_tool(run_cmd, run_cb, **run_kwargs)
+
+            rc = _run_tool_cmd(cmd, tool_extra_env)
             if (
                 current_tool == "lapse"
                 and rc == 1
+                and not cuda_whisper_failed
                 and ref_ext not in SUBTITLE_EXTENSIONS
                 and not callbacks._cancelled()
             ):
@@ -1442,12 +1491,33 @@ def run_sync(
                     process_holder=process_holder,
                 ):
                     cmd[cmd.index(effective_reference)] = audio
-                    rc = run_executable_tool(
-                        cmd,
-                        callbacks,
-                        sync_tool=current_tool,
-                        process_holder=process_holder,
+                    rc = _run_tool_cmd(cmd, tool_extra_env)
+
+            if (
+                current_tool == "lapse"
+                and used_cuda_whisper
+                and cuda_whisper_failed
+                and not callbacks._cancelled()
+            ):
+                callbacks._log(
+                    "CUDA whisper-cli failed; falling back to CPU whisper-cli...",
+                    "orange",
+                )
+                try:
+                    from resources import whisper_download
+
+                    whisper_download.disable_cuda_for_session(
+                        "CUDA whisper-cli failed at runtime"
                     )
+                    cpu_cli, _ = whisper_download.ensure_whisper(
+                        model_name=whisper_model_name or whisper_download.DEFAULT_MODEL_NAME,
+                        use_cuda=False,
+                        log_cb=lambda m: callbacks._log(m, "grey"),
+                    )
+                    used_cuda_whisper = False
+                    rc = _run_tool_cmd(cmd, {"LAPSE_WHISPER_CLI": cpu_cli})
+                except Exception as e:
+                    logger.error(f"CPU whisper-cli fallback failed: {e}")
 
         if (
             current_tool == "autosubsync"
