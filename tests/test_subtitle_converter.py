@@ -266,7 +266,27 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Wrapper test
         self.assertIn("00:59:59,900 --> 01:00:00,150", content)
         self.assertIn("01:00:00,000 --> 01:00:02,500", content)
         self.assertIn("01:05:00,000 --> 01:05:01,000", content)
-        self.assertIn("01:05:02,4 --> 01:05:04,25", content)
+        self.assertIn("01:05:02,400 --> 01:05:04,250", content)
+
+    def test_convert_ttml_times_have_three_decimals(self):
+        # Players read "00:00:01,5" as 1.005 seconds and skip "00:00:01" and "30f"
+        times = {
+            'begin="00:00:01" end="00:00:03"': "00:00:01,000 --> 00:00:03,000",
+            'begin="00:00:01.5" end="00:00:03.25"': "00:00:01,500 --> 00:00:03,250",
+            'begin="00:00:01.250000" end="00:00:59.9996"': "00:00:01,250 --> 00:01:00,000",
+            'begin="30f" end="75f"': "00:00:01,000 --> 00:00:02,500",
+            'begin="00:00:01.5" dur="15f"': "00:00:01,500 --> 00:00:02,000",
+        }
+        source = os.path.join(self.temp_dir, "decimals.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write('<tt xmlns="http://www.w3.org/ns/ttml" '
+                    'xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="30"><body><div>\n')
+            f.writelines(f"<p {time}>Line</p>\n" for time in times)
+            f.write("</div></body></tt>")
+        converted, messages = convert_to_srt(source, self.temp_dir)
+        self.assertIsNotNone(converted, messages)
+        with open(converted, encoding="utf-8") as f:
+            self.assertEqual([line for line in f.read().splitlines() if "-->" in line], list(times.values()))
 
     def test_convert_dfxp_offset_times(self):
         dfxp_file = os.path.join(self.temp_dir, "ticks.dfxp")
