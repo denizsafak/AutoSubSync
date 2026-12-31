@@ -20,6 +20,23 @@ class TestShiftSubtitle(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
+    def test_shift_srt_hours_and_spacing(self):
+        shifted = {
+            "0:00:01,000 --> 0:00:04,000": "00:00:03,000 --> 00:00:06,000",
+            "00:00:05,000  -->\t00:00:06,000": "00:00:07,000  -->\t00:00:08,000",
+            "00:00:07,000-->00:00:08,000": "00:00:09,000-->00:00:10,000",
+            "99:59:59,000 --> 100:00:01,000": "100:00:01,000 --> 100:00:03,000",
+        }
+        source = os.path.join(self.temp_dir, "movie.srt")
+        output = os.path.join(self.temp_dir, "shifted.srt")
+        with open(source, "w", encoding="utf-8") as f:
+            f.writelines(f"{i}\n{times}\nHello\n\n" for i, times in enumerate(shifted, 1))
+
+        shift_subtitle(source, 2000, output)
+
+        with open(output, encoding="utf-8") as f:
+            self.assertEqual(f.read().splitlines()[1::4], list(shifted.values()))
+
     def test_shift_vtt_cues_without_hours(self):
         vtt_file = os.path.join(self.temp_dir, "short.vtt")
         with open(vtt_file, "w", encoding="utf-8") as f:

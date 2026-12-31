@@ -198,8 +198,8 @@ def shift_subtitle(
     shift_functions = {
         ".srt": lambda line: (
             re.sub(
-                r"(\d{2}:\d{2}:\d{2}[,\.]\d{3}) --> (\d{2}:\d{2}:\d{2}[,\.]\d{3})",
-                lambda m: f"{shift_timestamp(m.group(1), 'srt')} --> {shift_timestamp(m.group(2), 'srt')}",
+                r"(\d+:\d{2}:\d{2}[,\.]\d{3})([ \t]*-->[ \t]*)(\d+:\d{2}:\d{2}[,\.]\d{3})",
+                lambda m: f"{shift_timestamp(m.group(1), 'srt')}{m.group(2)}{shift_timestamp(m.group(3), 'srt')}",
                 line,
             )
             if "-->" in line
