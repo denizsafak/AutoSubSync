@@ -118,6 +118,8 @@ NUMBER_X_CASES = [
     ("single digit season", "Show 1x05.mkv", (1, 5, "s01e05")),
     ("two-digit season", "Show 12x03.mkv", (12, 3, "s12e03")),
     ("zero-padded season, long episode", "Show 01x156.mkv", (1, 156, "s01e156")),
+    ("two-digit season, long episode", "Show 12x105.mkv", (12, 105, "s12e105")),
+    ("year as season", "Show 2024x05.mkv", (24, 5, "s24e05")),
 ]
 
 E_EP_CASES = [
@@ -178,6 +180,11 @@ NON_MATCH_CASES = [
     ("1080p resolution", "Show 1080p.srt"),
     ("720p resolution", "Show 720p.mkv"),
     ("480i resolution", "Show 480i.mkv"),
+    # WIDTHxHEIGHT must not be read as NxY (1920x1080 -> S20E1080), and a
+    # three-digit width must not reach the bare pattern (640x480 -> S06E40).
+    ("1920x1080 resolution", "Movie 1920x1080.mkv"),
+    ("1920x800 resolution", "Movie 1920x800.mkv"),
+    ("640x480 resolution", "Movie 640x480.mkv"),
     # Codec tags would otherwise become phantom seasons (x264 -> S02E64).
     ("x264 codec", "Show x264.mkv"),
     ("x265 codec", "Show x265.mkv"),
@@ -204,6 +211,10 @@ PRECEDENCE_CASES = [
     ("SxxEyy beats NxY", "Show.S02E03.1x04.mkv", 2, 3),
     ("SxxEyy beats word form", "Show S01E05 episode 8.mkv", 1, 5),
     ("E marker beats Part", "Show E05 Part 2.mkv", 1, 5),
+    ("E marker beats resolution", "Show.E05.1920x1080.mkv", 1, 5),
+    ("word form beats resolution", "Show Episode 7 [1280x720].mkv", 1, 7),
+    ("NxY beats leading resolution", "[1920x1080] Show 1x05.mkv", 1, 5),
+    ("bare number beats resolution", "Show 101 640x480.mkv", 1, 1),
 ]
 
 

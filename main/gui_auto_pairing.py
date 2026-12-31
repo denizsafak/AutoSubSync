@@ -42,7 +42,10 @@ KIND_EPISODE_ONLY = "episode_only"
 PATTERNS = [
     (r"(?:s|S)(\d{1,2})(?:[eE])(\d+)", KIND_SEASON_EPISODE),  # S01E001, S1E156, etc.
     (r"(?:s|S)(\d{1,2})(?:[bB])(\d+)", KIND_SEASON_EPISODE),  # S01B001, S1B156, etc.
-    (r"(\d{1,2})x(\d+)", KIND_SEASON_EPISODE),  # 1x001, 01x156, etc.
+    (
+        r"(?!(?<=\d)\d{1,2}x\d{3})(\d{1,2})x(\d+)",
+        KIND_SEASON_EPISODE,
+    ),  # 1x001, 01x156, etc. (but not resolutions like 1920x1080)
     (r"(?:[eE][pP]?|EP)(\d+)", KIND_EPISODE_ONLY),  # E001, EP156 (assumes season 1)
     (r"\b(?:part|pt)[ ._-]*(\d+)", KIND_EPISODE_ONLY),  # Part001, Pt156, Part 2 (assumes season 1)
     (
@@ -50,9 +53,9 @@ PATTERNS = [
         KIND_EPISODE_ONLY,
     ),  # Episode 1, Ep.01, Episode_2, bölüm 3 (assumes season 1)
     (
-        r"(?<![\dhx.])([1-9])(\d{2})(?![\dip])",
+        r"(?<![\dhx.])([1-9])(\d{2})(?![\dip]|x\d)",
         KIND_SEASON_EPISODE,
-    ),  # 101, 201, etc. (but not years like 1994, resolutions like 720p/480i,
+    ),  # 101, 201, etc. (but not years like 1994, resolutions like 720p/480i/640x480,
     #  or codec tags like x264/h264/H.264)
 ]
 
