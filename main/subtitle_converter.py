@@ -321,12 +321,18 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
 
 
 def _ttml_captions(elem: ET.Element, keep_space: bool = False):
-    """Yield every <p> in document order with whether xml:space="preserve" applies to it."""
+    """Yield every timed caption in document order, with whether xml:space="preserve" applies.
+
+    Timing can sit on a `<p>` or, when the paragraph carries none, on its `<span>` children,
+    so a span with a `begin` time is a caption in its own right. Descendants of a timed
+    element are part of that caption and are not yielded again.
+    """
     space = elem.attrib.get("{http://www.w3.org/XML/1998/namespace}space")
     if space is not None:
         keep_space = space == "preserve"
-    if strip_namespace(elem.tag) == "p":
+    if strip_namespace(elem.tag) in ("p", "span") and "begin" in elem.attrib:
         yield elem, keep_space
+        return
     for child in elem:
         yield from _ttml_captions(child, keep_space)
 
