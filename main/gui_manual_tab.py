@@ -470,6 +470,10 @@ def _handle_shift_input_events(self, obj, event):
     """Handle keyboard events for shift input field"""
     from PyQt6.QtCore import QEvent
 
+    # Qt can still deliver events while Python clears the window's attributes.
+    if getattr(self, "shift_input", None) is None:
+        return False
+
     if obj == self.shift_input:
         if event.type() == QEvent.Type.KeyPress:
             if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -482,7 +486,7 @@ def _handle_shift_input_events(self, obj, event):
                 self.shift_input.setText("0")
     elif event.type() == QEvent.Type.MouseButtonPress:
         # Check if click is outside shift_input to unfocus it
-        if hasattr(self, "shift_input") and self.shift_input.hasFocus():
+        if self.shift_input.hasFocus():
             # Get the widget that was clicked
             clicked_widget = self.childAt(event.pos())
             # If clicked widget is not the shift_input or its child, unfocus shift_input
