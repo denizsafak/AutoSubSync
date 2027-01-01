@@ -480,6 +480,8 @@ def convert_sbv_to_srt(input_file: str, output_file: str) -> None:
                         sbv.seek(position)
                         break
                     cleaned_line = tag_pattern.sub("", line)
+                    # SubViewer marks a line break inside a cue with `[br]`
+                    cleaned_line = re.sub(r"\[br\]", "\n", cleaned_line, flags=re.IGNORECASE)
                     text_lines.append(cleaned_line)
                 if "," in timestamps:
                     start, end = timestamps.split(",")

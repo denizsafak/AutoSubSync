@@ -247,6 +247,23 @@ Second SBV line
         self.assertIn("00:00:01,000 --> 00:00:04,000", srt_content)
         self.assertIn("Hello SBV world", srt_content)
 
+    def test_convert_sbv_to_srt_line_breaks(self):
+        """SubViewer marks a line break inside a cue with `[br]`, which SRT needs as a newline."""
+        sbv_content = """0:00:01.000,0:00:04.000
+First line[br]Second line[BR]Third line
+"""
+        sbv_file = os.path.join(self.temp_dir, "breaks.sbv")
+        with open(sbv_file, "w", encoding="utf-8") as f:
+            f.write(sbv_content)
+
+        out_srt = os.path.join(self.temp_dir, "breaks.srt")
+        convert_sbv_to_srt(sbv_file, out_srt)
+
+        with open(out_srt, "r", encoding="utf-8") as f:
+            srt_content = f.read()
+        self.assertIn("First line\nSecond line\nThird line", srt_content)
+        self.assertNotIn("[br]", srt_content.lower())
+
     def test_convert_to_srt_wrapper(self):
         ass_file = os.path.join(self.temp_dir, "test_wrapper.ass")
         with open(ass_file, "w", encoding="utf-8") as f:
