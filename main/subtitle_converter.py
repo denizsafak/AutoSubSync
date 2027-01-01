@@ -10,6 +10,7 @@ import os
 import re
 import texts
 import xml.etree.ElementTree as ET
+from fractions import Fraction
 from typing import Optional, Tuple, List
 from utils import detect_encoding
 
@@ -255,9 +256,10 @@ def convert_ttml_or_dfxp_to_srt(input_file: str, output_file: str) -> None:
         raise IOError(texts.ERROR_READING_FILE.format(error=str(e)))
     captions = list(_ttml_captions(root))
     tick_rate = float(root.attrib.get("{http://www.w3.org/ns/ttml#parameter}tickRate", 1))
-    frame_rate = int(root.attrib.get("{http://www.w3.org/ns/ttml#parameter}frameRate", 25))
-    if frame_rate <= 0:
-        raise ValueError("TTML frameRate must be positive")
+    frame_rate = _ttml_frame_rate(
+        root.attrib.get("{http://www.w3.org/ns/ttml#parameter}frameRate"),
+        root.attrib.get("{http://www.w3.org/ns/ttml#parameter}frameRateMultiplier"),
+    )
     with open(output_file, "w", encoding="utf-8", errors="replace") as srt:
         for idx, (caption, keep_space) in enumerate(captions, 1):
             begin = format_ttml_time(caption.attrib.get("begin"), tick_rate, frame_rate)
@@ -336,63 +338,64 @@ def _ttml_text(text: str, keep_space: bool) -> str:
     return text if keep_space else re.sub(r"[ \t\r\n]+", " ", text)
 
 
-def _ttml_offset(timestamp: str, tick_rate: float, frame_rate: int = 25) -> str:
-    """Convert offsets to seconds and leave clock times unchanged."""
-    # Offset times: "1.5s", "1500ms", "2m", "1h", "36f", "10010000t"
-    offset = re.fullmatch(r"(\d+(?:\.\d+)?)(h|ms|m|s|f|t)", timestamp.strip())
-    if offset:
-        scale = {"h": 3600, "m": 60, "s": 1, "ms": 0.001, "f": 1 / frame_rate, "t": 1 / tick_rate}[offset[2]]
-        return str(float(offset[1]) * scale)
-    return timestamp
+def _ttml_frame_rate(rate: Optional[str], multiplier: Optional[str]) -> Fraction:
+    """Frames per second: ttp:frameRate "30" with ttp:frameRateMultiplier "1000 1001" is 29.97."""
+    frame_rate = Fraction(25 if rate is None else min(int(rate), 10**100))
+    if frame_rate <= 0:
+        raise ValueError("TTML frameRate must be positive")
+    ratio = re.fullmatch(r"\s*0*([1-9]\d{0,99})\s+0*([1-9]\d{0,99})\s*", multiplier or "")
+    return frame_rate * Fraction(int(ratio[1]), int(ratio[2])) if ratio else frame_rate
 
 
-def _ttml_seconds(timestamp: str, tick_rate: float, frame_rate: int = 25) -> float:
-    """Keep fractional seconds until the start and duration have been added."""
+def _ttml_number(text: str) -> Fraction:
+    """Read "1.5" exactly, and anything unusual like float(). "1e999999999" alone would keep Fraction busy for hours."""
+    return Fraction(text if re.fullmatch(r"[\d.]{1,120}", text) else str(float(text)))
+
+
+def _ttml_seconds(timestamp: str, tick_rate: float, frame_rate: Fraction = Fraction(25)) -> Fraction:
+    """Read a TTML time without rounding it, so that a duration can still be added."""
+    timestamp = timestamp.strip()
     if ":" not in timestamp:
-        return float(_ttml_offset(timestamp, tick_rate, frame_rate))
-    clock = format_ttml_time(timestamp, tick_rate, frame_rate)
-    hours, minutes, seconds = clock.replace(",", ".").split(":")
-    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+        # Offset times: "1.5s", "1500ms", "2m", "1h", "36f", "10010000t"
+        offset = re.fullmatch(r"(\d+(?:\.\d+)?)(h|ms|m|s|f|t)", timestamp)
+        if not offset:
+            return _ttml_number(timestamp)
+        value, unit = _ttml_number(offset[1]), offset[2]
+        if unit == "f":
+            return value / frame_rate
+        if unit == "t":
+            return value / Fraction(min(tick_rate, 1e100))
+        return value * {"h": 3600, "m": 60, "s": 1, "ms": Fraction(1, 1000)}[unit]
+    # "00:00:01:12" ends in a frame number. One that the rate doesn't have (":30" at 30 fps) is not valid TTML.
+    # It counts on into the next second, as players read it before, so that the subtitle isn't lost
+    smpte = re.fullmatch(":".join([r"([^:]{1,100})"] * 4), timestamp)
+    if smpte:
+        hours, minutes, seconds, frame = map(int, smpte.groups())
+        return hours * 3600 + minutes * 60 + seconds + frame / frame_rate
+    clock = re.fullmatch(r"([^:]{1,100}):([^:]{1,100}):([^:]+)", timestamp)
+    if not clock:
+        # Shown in a translated message, so it has no words of its own
+        raise ValueError(timestamp)
+    return int(clock[1]) * 3600 + int(clock[2]) * 60 + _ttml_number(clock[3].replace(",", "."))
 
 
-def format_ttml_time(timestamp: str, tick_rate: float = 1, frame_rate: int = 25) -> str:
+def format_ttml_time(timestamp: str, tick_rate: float = 1, frame_rate: Fraction = Fraction(25)) -> str:
     """Format TTML timestamp to SRT time format.
 
     Args:
         timestamp: TTML timestamp string
         tick_rate: ttp:tickRate of the document, for times in ticks ("10010000t")
-        frame_rate: ttp:frameRate for HH:MM:SS:FF timestamps
+        frame_rate: frames per second, for times in frames ("00:00:01:12", "36f")
 
     Returns:
-        Formatted time string in SRT format
+        Formatted time string in SRT format, or the timestamp itself if it can't be read
     """
-    timestamp = _ttml_offset(timestamp, tick_rate, frame_rate)
-    # Check for SMPTE format HH:MM:SS:FF
-    if timestamp.count(":") == 3:
-        try:
-            hours, minutes, seconds, frames = map(int, timestamp.split(":"))
-            milliseconds = int((frames / frame_rate) * 1000)
-            return f"{hours:02d}:{minutes:02d}:{seconds:02d},{milliseconds:03d}"
-        except ValueError:
-            return timestamp
-    # Check if already in HH:MM:SS format
-    elif ":" in timestamp:
-        # SRT needs exactly three decimals, TTML allows any number of them, or none
-        clock = re.fullmatch(r"(\d+):(\d+):(\d+(?:\.\d+)?)", timestamp.strip())
-        if not clock:
-            return timestamp.replace(".", ",")
-        hours, minutes, seconds = clock.groups()
-        return format_ms_to_srt_time(round((int(hours) * 3600 + int(minutes) * 60 + float(seconds)) * 1000))
-    # Convert from seconds to HH:MM:SS,mmm
-    else:
-        try:
-            seconds = float(timestamp)
-            hours = int(seconds // 3600)
-            minutes = int((seconds % 3600) // 60)
-            seconds = seconds % 60
-            return f"{hours:02d}:{minutes:02d}:{seconds:06.3f}".replace(".", ",")
-        except ValueError:
-            return timestamp
+    if timestamp.count(":") not in (0, 3) and not re.fullmatch(r"\d+:\d+:\d+(?:\.\d+)?", timestamp.strip()):
+        return timestamp.replace(".", ",")
+    try:
+        return format_ms_to_srt_time(round(_ttml_seconds(timestamp, tick_rate, frame_rate) * 1000))
+    except ValueError:
+        return timestamp
 
 
 def convert_vtt_to_srt(input_file: str, output_file: str) -> None:

@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 import shutil
+from unittest.mock import ANY, patch
 
 # Ensure main directory is in path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "main")))
@@ -396,6 +397,105 @@ Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Wrapper test
                 text.replace("<p ", '<p xml:space="default" '), 'xml:space="preserve"'
             ),
         )
+
+    def _ttml_times(self, times, root_attrs):
+        body = "\n".join(f"<p {time}>Line</p>" for time in times)
+        return [line for line in self._convert_ttml_body(body, root_attrs).splitlines() if "-->" in line]
+
+    def test_convert_ttml_rounds_only_the_final_time(self):
+        times = {
+            'begin="00:00:01.0004" dur="0.0004s"': "00:00:01,000 --> 00:00:01,001",
+            'begin="00:00:01.0004" dur="00:00:00.0004"': "00:00:01,000 --> 00:00:01,001",
+            # The end of one subtitle is the start of the next, at 1.9666... seconds
+            'begin="00:00:01:01" dur="28f"': "00:00:01,033 --> 00:00:01,967",
+            'begin="00:00:01:29" end="59.9996s"': "00:00:01,967 --> 00:01:00,000",
+        }
+        root = 'xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="30"'
+        self.assertEqual(self._ttml_times(times, root), list(times.values()))
+
+    def test_convert_ttml_frame_rate_multiplier(self):
+        times = {
+            'begin="107892f" end="108000f"': "00:59:59,996 --> 01:00:03,600",
+            'begin="01:00:00.000" end="01:00:00:10"': "01:00:00,000 --> 01:00:00,334",
+            'begin="00:00:01:29" end="00:00:02:00"': "00:00:01,968 --> 00:00:02,000",
+        }
+        root = "xmlns:p='http://www.w3.org/ns/ttml#parameter' p:frameRate='30' p:frameRateMultiplier='{}'"
+        self.assertEqual(self._ttml_times(times, root.format("1000 1001")), list(times.values()))
+        for invalid in ("", "1000", "1000/1001", "1000 0"):
+            with self.subTest(invalid):
+                self.assertEqual(
+                    self._ttml_times(['begin="30f" end="108000f"'], root.format(invalid)),
+                    ["00:00:01,000 --> 01:00:00,000"],
+                )
+
+    def test_convert_ttml_keeps_subtitles_with_a_frame_number_out_of_range(self):
+        # There is no frame 30 at 30 fps, or 29 at the 25 fps used without ttp:frameRate
+        declared = {
+            'begin="00:00:01:30" end="00:00:03:00"': "00:00:02,000 --> 00:00:03,000",
+            'begin="00:00:01:30" dur="1s"': "00:00:02,000 --> 00:00:03,000",
+            'begin="1s" dur="00:00:01:30"': "00:00:01,000 --> 00:00:03,000",
+            'begin="00:00:01:29" end="00:00:04:00" dur="1s"': "00:00:01,967 --> 00:00:04,000",
+        }
+        root = 'xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="30"'
+        self.assertEqual(self._ttml_times(declared, root), list(declared.values()))
+        missing = {'begin="00:00:01:29" dur="1s"': "00:00:02,160 --> 00:00:03,160"}
+        self.assertEqual(self._ttml_times(missing, ""), list(missing.values()))
+
+    def test_convert_ttml_reads_broken_numbers_quickly(self):
+        times = {
+            # Without subTest, so that code that expands an exponent fails here and never tries the next one
+            "1e400": "1e400",
+            "1e999999999": "1e999999999",
+            "00:00:1e999999999": "00:00:1e999999999",
+            "1e-999999999": "00:00:00,000",
+            "1e1": "00:00:10,000",
+            "9" * 5000: "9" * 5000,
+            f"0.{'1' * 5000}s": "00:00:00,111",
+            "3/2": "3/2",
+            "1.2.3s": "1.2.3s",
+            "inf": "inf",
+            "00:01.5": "00:01,5",
+            "00:00:1e1": "00:00:1e1",
+            "00:00:01.5:03": "00:00:01.5:03",
+        }
+        for time, expected in times.items():
+            lines = self._ttml_times([f'begin="{time}" end="99s"'], "")
+            self.assertEqual(lines, [f"{expected} --> 00:01:39,000"])
+        for rate in ("9" * 400, "9" * 4000):
+            root = f'xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:frameRate="{rate}" ttp:tickRate="{rate}"'
+            self.assertEqual(self._ttml_times(['begin="20t" end="20f"'], root), ["00:00:00,000 --> 00:00:00,000"])
+
+    def test_convert_ttml_error_for_a_time_that_is_not_valid(self):
+        source = os.path.join(self.temp_dir, "source.ttml")
+        with open(source, "w", encoding="utf-8") as f:
+            f.write('<tt xmlns="http://www.w3.org/ns/ttml"><body><p begin="01:02" dur="2s">Hi</p></body></tt>')
+        messages = {
+            "en_US": "Error converting subtitle: 01:02",
+            "es_ES": "Error al convertir subtítulo: 01:02",
+        }
+        for language, message in messages.items():
+            with self.subTest(language), patch("utils._locale_cache", language):
+                self.assertEqual(convert_to_srt(source, self.temp_dir), (None, [ANY, message]))
+
+    def test_convert_ttml_long_times(self):
+        times = {
+            'begin="99:59:59.9996" dur="0.0008s"': "100:00:00,000 --> 100:00:00,000",
+            'begin="100:00:00.0004" dur="0.0004s"': "100:00:00,000 --> 100:00:00,001",
+            'begin="359999.9994s" end="10000m"': "99:59:59,999 --> 166:40:00,000",
+            'begin="250h" end="9000000000001t"': "250:00:00,000 --> 250:00:00,000",
+            'begin="10789200f" end="240:00:00:15"': "99:59:59,640 --> 240:00:00,500",
+        }
+        root = ('xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:tickRate="10000000" '
+                'ttp:frameRate="30" ttp:frameRateMultiplier="1000 1001"')
+        self.assertEqual(self._ttml_times(times, root), list(times.values()))
+
+    def test_convert_ttml_spans_keep_the_spaces_between_words(self):
+        content = self._convert_ttml_body(
+            '<p begin="1s" end="2s">co<span style="italic">op</span>erate</p>'
+            '<p begin="3s" end="4s"><span>first</span> <span>second</span></p>'
+        )
+        self.assertIn("\nco<i>op</i>erate\n", content)
+        self.assertIn("\nfirst second\n", content)
 
     def test_convert_dfxp_offset_times(self):
         dfxp_file = os.path.join(self.temp_dir, "ticks.dfxp")
