@@ -146,15 +146,26 @@ def create_virtualenv():
         print(f"Virtual environment already exists at '{vdir}'. Skipping creation.")
 
 
+def _run_dependency_install(cmd):
+    if USE_UV and IS_MACOS and get_arch()[0] == "amd64":
+        # The Intel release runner is newer than Ventura. Without a target,
+        # uv can select macOS 14 wheels for both Qt and NumPy (issue #109).
+        env = os.environ.copy()
+        env.setdefault("MACOSX_DEPLOYMENT_TARGET", "13.4")
+        cmd = cmd + ["--python-platform", "x86_64-apple-darwin"]
+        return subprocess.run(cmd, text=True, env=env)
+    return subprocess.run(cmd, text=True)
+
+
 def install_requirements():
     print("Installing requirements from pyproject.toml...")
     venv_python = get_venv_python()
     vdir = get_venv_dir()
     if USE_UV:
-        completed_process = subprocess.run(
-            [UV_PATH, "pip", "install", "--python", venv_python, "-e", ".[dev]", "--upgrade"],
-            text=True,
-        )
+        cmd = [UV_PATH, "pip", "install", "--python", venv_python, "-e", ".[dev]", "--upgrade"]
+        if IS_MACOS and get_arch()[0] == "amd64":
+            # Skip newer, incompatible source releases when choosing wheels.
+            cmd += ["--only-binary", "PyQt6", "--only-binary", "numpy"]
     else:
         pip_executable = (
             os.path.join(vdir, "Scripts", "pip.exe")
@@ -165,10 +176,7 @@ def install_requirements():
             cmd = [pip_executable, "install", "-e", ".[dev]", "--upgrade"]
         else:
             cmd = [venv_python, "-m", "pip", "install", "-e", ".[dev]", "--upgrade"]
-        completed_process = subprocess.run(
-            cmd,
-            text=True,
-        )
+    completed_process = _run_dependency_install(cmd)
     if completed_process.returncode != 0:
         print("Error installing requirements.")
         sys.exit(completed_process.returncode)
@@ -226,7 +234,7 @@ def force_reinstall_modern_soundfile():
                 requirement,
             ]
 
-    completed_process = subprocess.run(cmd, text=True)
+    completed_process = _run_dependency_install(cmd)
     if completed_process.returncode != 0:
         print("Error installing the maintained soundfile package.")
         sys.exit(completed_process.returncode)
