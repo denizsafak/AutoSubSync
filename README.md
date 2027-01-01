@@ -260,9 +260,9 @@ Advanced settings include ffsubsync quality and offset limits, segmented samplin
 
 In **Automatic → LAPSE**, enable **Use Whisper speech model** and choose a **Whisper model** in **Other options**. The default is still `base`. The size next to each name gives the approximate download size. The `.en` variants are English-only.
 
-The first sync with a media reference downloads whisper-cli and the selected model if needed. Switching back to a cached model reuses its file. A manual `--whisper` argument takes precedence. For a saved configuration, set `lapse_use_whisper` to `true` and `lapse_whisper_model` to the filename, for example `ggml-small.en-tdrz.bin`.
+The first sync with a media reference downloads whisper-cli and the selected model if needed. Switching back to a cached model reuses its file. A manual `--whisper` argument takes precedence. For a saved configuration, set `lapse_use_whisper` to `true` and `lapse_whisper_model` to the filename, for example `ggml-small.en.bin`. LAPSE does not support the tinydiarize model, so older settings that specify `ggml-small.en-tdrz.bin` fall back to `ggml-base.bin`.
 
-The [whisper.cpp models](https://github.com/ggml-org/whisper.cpp/blob/master/models/README.md) are used here for LAPSE's speech filter. Choosing the [tinydiarize model](https://huggingface.co/akashmjn/tinydiarize-whisper.cpp) does not add speaker labels to subtitles. On Windows x64, you can also opt into **Use NVIDIA GPU (CUDA) for Whisper (~700 MB)** in **Other options** (requires an NVIDIA GPU with driver 551.61+ and falls back to CPU automatically if unavailable or if CUDA fails).
+LAPSE uses [whisper.cpp models](https://github.com/ggml-org/whisper.cpp/blob/master/models/README.md) to filter speech and does not add speaker labels to subtitles. On Windows x64, you can also opt into **Use NVIDIA GPU (CUDA) for Whisper (~700 MB)** in **Other options** (requires an NVIDIA GPU with driver 551.61+ and falls back to CPU automatically if unavailable or if CUDA fails).
 
 ---
 
